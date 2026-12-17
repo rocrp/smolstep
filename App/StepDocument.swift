@@ -13,3 +13,12 @@ final class StepDocument: NSDocument {
 
     override var isDocumentEdited: Bool { false }
 }
+
+/// Opens any .step/.stp file as a STEP document, whatever type another installed app has
+/// claimed for the extension.
+final class StepDocumentController: NSDocumentController {
+    override func typeForContents(of url: URL) throws -> String {
+        if ["step", "stp"].contains(url.pathExtension.lowercased()) { return "org.iso.step" }
+        return try super.typeForContents(of: url)
+    }
+}

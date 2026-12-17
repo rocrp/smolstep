@@ -2,7 +2,11 @@
 
 A small, free and open-source STEP (`.step`/`.stp`) viewer for macOS, built around an explode slider.
 
-- **Explode slider.** Drag it and an assembly comes apart. Each sub-assembly spreads around its own center. Files with no hierarchy spread from the overall center. A populated circuit board lifts top-side parts up and bottom-side parts down. You can limit the movement to X, Y or Z.
+![Exploding an enclosure: the shells open up and the circuit board stays in the middle](docs/demo.gif)
+
+**Download:** the latest signed and notarized DMG is on the [Releases](https://github.com/rocrp/smolstep/releases) page.
+
+- **Explode slider.** Drag it and an assembly comes apart. Each sub-assembly spreads around its own center. Case halves and shells move until they clear what is inside them, so the parts in the middle stay in view. Files with no hierarchy spread from the overall center. A populated circuit board lifts top-side parts up and bottom-side parts down. You can limit the movement to X, Y or Z.
 - **Explode animation.** ⌘E or the play button explodes the model, or puts it back together, in a little over a second.
 - **Groups and locks.** Select parts and press ⌘G to make a group that explodes as one block; parts from several assemblies make one group in each. ⌘L locks or unlocks any assembly or group. A circuit board nested inside a larger assembly starts out locked.
 - **Smart groups.** When you open a file the first time, SmolStep finds circuit boards in flat assemblies and groups each board with the parts mounted on it, so the board stays together while the case comes apart. Run it again with ⌥⌘G.
@@ -22,7 +26,7 @@ macOS 15 or later, Apple Silicon only. The app is about 17 MB, or 5 MB as a comp
 | Input | Action |
 |---|---|
 | Drag, or two-finger scroll on a trackpad | Orbit |
-| Right-drag, Option-drag, or Shift + two-finger scroll | Pan |
+| Right-drag, middle-drag, Option-drag, or Shift + two-finger scroll | Pan |
 | Pinch, or mouse scroll wheel | Zoom |
 | Click / ⌘-click | Select / add to the selection |
 | Double-click or ⌘0 | Fit the model in the window |
@@ -37,6 +41,10 @@ just app     # generate the Xcode project and build the Debug app
 just test    # unit and end-to-end import tests
 just import FILE.step   # run the importer from the command line and print a summary
 ```
+
+## Release
+
+Push a tag such as `v0.2.0`. The Release workflow builds, signs with Developer ID, notarizes, staples and attaches the DMG to a GitHub release. Its signing secrets live in the `release` environment, which only `v*` tags can use. `just release` does the same build locally.
 
 ## How it works
 

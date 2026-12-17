@@ -57,7 +57,7 @@ targets:
             CFBundleTypeRole: Viewer
             NSDocumentClass: $(PRODUCT_MODULE_NAME).StepDocument
             LSHandlerRank: Alternate
-            LSItemContentTypes: [org.iso.step, com.shapr3d.step]
+            LSItemContentTypes: [org.iso.step, com.shapr3d.step, com.shapr3d.stp, com.bambulab.step, com.macstep.step]
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: org.iso.step
             UTTypeDescription: STEP Model
@@ -199,7 +199,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.quicklook.preview
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PreviewViewController
           NSExtensionAttributes:
-            QLSupportedContentTypes: [org.iso.step, com.shapr3d.step]
+            QLSupportedContentTypes: [org.iso.step, com.shapr3d.step, com.shapr3d.stp, com.bambulab.step, com.macstep.step]
             QLSupportsSearchableItems: false
     settings:
       base:
