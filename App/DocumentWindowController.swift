@@ -58,6 +58,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             let state = DocumentState(model: model)
             if !Self.debugOverrides, let saved = SavedState.load(fileURL: fileURL, contentKey: contentKey) {
                 state.apply(saved)
+            } else {
+                state.smartGroup()  // first open: boards in flat assemblies explode as one
+                state.selection = []
             }
             state.observe { [weak self] _ in self?.scheduleSave(fileURL: fileURL, contentKey: contentKey) }
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window,
@@ -73,6 +76,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             inspectorController.document = state
             viewerController.document = state
             explodeSlider.isEnabled = true
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "debugPlay") { playExplode(nil) }
+            #endif
             explodeSlider.floatValue = state.explode
             state.observe { [weak self] change in
                 if change == .scene, let self { self.explodeSlider.floatValue = state.explode }
@@ -106,9 +112,10 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
 
     private static let explodeItem = NSToolbarItem.Identifier("explode")
     private static let fitItem = NSToolbarItem.Identifier("fit")
+    private static let playItem = NSToolbarItem.Identifier("play")
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.explodeItem, Self.fitItem,
+        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.playItem, Self.explodeItem, Self.fitItem,
          .inspectorTrackingSeparator, .flexibleSpace, .toggleInspector]
     }
 
@@ -131,6 +138,14 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             stack.spacing = 6
             item.view = stack
             return item
+        case Self.playItem:
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.label = "Play"
+            item.toolTip = "Explode or assemble, animated (⌘E)"
+            item.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Play explode")
+            item.action = #selector(playExplode(_:))
+            item.target = self
+            return item
         case Self.fitItem:
             let item = NSToolbarItem(itemIdentifier: id)
             item.label = "Fit"
@@ -146,7 +161,52 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
 
     // MARK: Actions
 
-    @objc private func explodeChanged(_ sender: NSSlider) { document_?.explode = sender.floatValue }
+    @objc private func explodeChanged(_ sender: NSSlider) {
+        stopAnimation()
+        document_?.explode = sender.floatValue
+    }
+
+    // MARK: Explode animation
+
+    private var displayLink: CADisplayLink?
+    private var animation: (from: Float, to: Float, start: CFTimeInterval)?
+    private var lastAnimatedValue: Float?
+    private static let animationDuration: CFTimeInterval = 1.2
+
+    /// Animates to fully exploded, or back to assembled when more than half exploded.
+    /// Pressing it again while running reverses from where the parts are.
+    @objc func playExplode(_ sender: Any?) {
+        guard let d = document_ else { return }
+        let target: Float
+        if let running = animation { target = running.to > 0.5 ? 0 : 1 } else { target = d.explode > 0.5 ? 0 : 1 }
+        animation = (d.explode, target, CACurrentMediaTime())
+        lastAnimatedValue = d.explode
+        if displayLink == nil {
+            let link = viewerController.view.displayLink(target: self, selector: #selector(animationFrame(_:)))
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        }
+    }
+
+    @objc private func animationFrame(_ link: CADisplayLink) {
+        guard let d = document_, let a = animation else { return stopAnimation() }
+        // Someone moved a slider meanwhile: they win.
+        if let last = lastAnimatedValue, last != d.explode { return stopAnimation() }
+        let distance = abs(a.to - a.from)
+        let duration = max(Self.animationDuration * CFTimeInterval(distance), 0.15)
+        let p = Float(min((link.targetTimestamp - a.start) / duration, 1))
+        let eased = p < 0.5 ? 4 * p * p * p : 1 - pow(-2 * p + 2, 3) / 2  // ease in-out cubic
+        d.explode = a.from + (a.to - a.from) * eased
+        lastAnimatedValue = d.explode
+        if p >= 1 { stopAnimation() }
+    }
+
+    private func stopAnimation() {
+        displayLink?.invalidate()
+        displayLink = nil
+        animation = nil
+        lastAnimatedValue = nil
+    }
 
     @objc func fitModel(_ sender: Any?) { viewerController.fit() }
     @objc func toggleEdges(_ sender: Any?) { document_?.showEdges.toggle() }
@@ -162,6 +222,11 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     }
     @objc func showAllParts(_ sender: Any?) { document_?.showAll() }
     @objc func groupSelection(_ sender: Any?) { document_?.groupSelection() }
+    @objc func smartGroup(_ sender: Any?) {
+        guard let d = document_ else { return }
+        if d.smartGroup() == 0 { NSSound.beep() }
+    }
+    @objc func selectSimilar(_ sender: Any?) { document_?.selectSimilar() }
     @objc func ungroupSelection(_ sender: Any?) {
         guard let d = document_, d.selection.count == 1, case .group(let id) = d.selection.first else { return }
         d.ungroup(id)
@@ -180,7 +245,8 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         case #selector(toggleSection(_:)): item.state = d.section.enabled ? .on : .off
         case #selector(hideSelection(_:)), #selector(isolateSelection(_:)): return !d.selection.isEmpty
         case #selector(showAllParts(_:)): return d.hasHiddenParts
-        case #selector(groupSelection(_:)): return d.groupableSelection != nil
+        case #selector(groupSelection(_:)): return !d.groupableSelection.isEmpty
+        case #selector(selectSimilar(_:)): return !d.selection.isEmpty
         case #selector(ungroupSelection(_:)):
             if case .group = single { return true }
             return false

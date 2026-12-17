@@ -132,6 +132,8 @@ final class PartTreeViewController: NSViewController, NSOutlineViewDataSource, N
         menu.addItem(NSMenuItem(title: hidden ? "Show" : "Hide", action: #selector(toggleHidden(_:)), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Isolate", action: #selector(DocumentWindowController.isolateSelection(_:)),
                                 keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Select Similar Parts",
+                                action: #selector(DocumentWindowController.selectSimilar(_:)), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Group", action: #selector(DocumentWindowController.groupSelection(_:)),
                                 keyEquivalent: ""))

@@ -19,6 +19,26 @@ struct ImportTests {
         #expect(abs(plate.size.x - 4572) < 1)
     }
 
+    @Test func selectSimilarThenGroupMakesOneGroupPerAssembly() async throws {
+        let (model, _) = try await ImportClient.load(Self.fixture)
+        let state = DocumentState(model: model)
+        let bolts = model.nodes.indices.filter { model.nodes[$0].name == "NUT_BOLT_ASSEMBLY" }
+        // Instances of the same bolt part, inside the first bolt assembly and the others.
+        let boltPart = try #require(model.children[bolts[0]].first { model.nodes[$0].part != nil })
+        state.selection = [.node(boltPart)]
+        state.selectSimilar()
+        let similar = state.selectedNodes
+        #expect(similar.count == 6)
+        #expect(Set(similar.map { model.nodes[$0].parent! }) == Set(bolts))
+
+        // Selecting the six bolt assemblies (three in each bracket) and grouping makes two groups.
+        state.selection = Set(bolts.map { .node($0) })
+        state.groupSelection()
+        #expect(state.groups.count == 2)
+        #expect(state.groups.allSatisfy { $0.members.count == 3 })
+        #expect(state.groups.allSatisfy { state.isLocked(.group($0.id)) })
+    }
+
     @Test func savedStateSurvivesReload() async throws {
         let (model, _) = try await ImportClient.load(Self.fixture)
         let paths = model.namePaths()

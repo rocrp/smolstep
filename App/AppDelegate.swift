@@ -65,6 +65,7 @@ enum MainMenu {
 
         _ = submenu("View", [
             item("Fit Model", #selector(DocumentWindowController.fitModel(_:)), "0"),
+            item("Play Explode", #selector(DocumentWindowController.playExplode(_:)), "e"),
             .separator(),
             item("Show Edges", #selector(DocumentWindowController.toggleEdges(_:)), "e", [.command, .option]),
             item("X-Ray", #selector(DocumentWindowController.toggleXray(_:)), "x", [.command, .option]),
@@ -81,7 +82,10 @@ enum MainMenu {
             item("Isolate", #selector(DocumentWindowController.isolateSelection(_:)), "i", [.command, .shift]),
             item("Show All Parts", #selector(DocumentWindowController.showAllParts(_:)), "a", [.command, .option]),
             .separator(),
+            item("Select Similar Parts", #selector(DocumentWindowController.selectSimilar(_:)), "a", [.command, .control]),
+            .separator(),
             item("Group", #selector(DocumentWindowController.groupSelection(_:)), "g"),
+            item("Smart Group Boards", #selector(DocumentWindowController.smartGroup(_:)), "g", [.command, .option]),
             item("Ungroup", #selector(DocumentWindowController.ungroupSelection(_:)), "g", [.command, .shift]),
             item("Lock (Explode as One)", #selector(DocumentWindowController.toggleLock(_:)), "l"),
         ])

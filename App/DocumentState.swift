@@ -245,22 +245,68 @@ final class DocumentState {
 
     // MARK: Groups and locks
 
-    /// Siblings that can form a group: at least two selected nodes with the same parent.
-    var groupableSelection: [Int]? {
+    /// Selected nodes bucketed by parent, for buckets that can form a group (two or more
+    /// ungrouped siblings). Empty when the selection holds a group or an already grouped node.
+    var groupableSelection: [[Int]] {
         let nodes = selection.compactMap { key -> Int? in if case .node(let n) = key { n } else { nil } }
-        guard nodes.count >= 2, nodes.count == selection.count,
-              Set(nodes.map { model.nodes[$0].parent }).count == 1,
-              !nodes.contains(where: { n in groups.contains { $0.members.contains(n) } }) else { return nil }
-        return nodes.sorted()
+        guard nodes.count == selection.count,
+              !nodes.contains(where: { n in groups.contains { $0.members.contains(n) } }) else { return [] }
+        return Dictionary(grouping: nodes) { model.nodes[$0].parent ?? -1 }.values
+            .filter { $0.count >= 2 }.map { $0.sorted() }.sorted { $0[0] < $1[0] }
     }
 
+    /// Groups the selection; a selection spanning several assemblies makes one group in each.
     func groupSelection() {
-        guard let members = groupableSelection else { return }
-        let group = PartGroup(id: UUID(), name: "Group \(groups.count + 1)", members: members)
+        let buckets = groupableSelection
+        guard !buckets.isEmpty else { return }
+        let keys = buckets.map { addGroup(name: "Group \(groups.count + 1)", members: $0) }
+        groupsChanged()
+        selection = Set(keys)
+    }
+
+    /// Groups every circuit board with the parts mounted on it (see SmartGroup). Returns the
+    /// number of groups made.
+    @discardableResult
+    func smartGroup() -> Int {
+        let taken = Set(groups.flatMap(\.members))
+        // Assemblies that already are a board explode as one without help.
+        let boardParents = Set(layout.boards)
+        let children = model.children.enumerated().map { boardParents.contains($0) ? [] : $1 }
+        let suggestions = SmartGroup.suggest(nodes: model.nodes, children: children, roots: model.roots,
+                                             excluding: taken)
+        guard !suggestions.isEmpty else { return 0 }
+        let keys = suggestions.map { addGroup(name: $0.name, members: $0.members) }
+        groupsChanged()
+        selection = Set(keys)
+        return keys.count
+    }
+
+    private func addGroup(name: String, members: [Int]) -> ExplodeKey {
+        let group = PartGroup(id: UUID(), name: name, members: members)
         groups.append(group)
         rigid.insert(.group(group.id))  // new groups are locked
-        groupsChanged()
-        selection = [.group(group.id)]
+        return .group(group.id)
+    }
+
+    /// Selects every part that is an instance of, or named like, a selected part
+    /// ("Screw 1" … "Screw 8", "CapC1" … "CapC20").
+    func selectSimilar() {
+        let selected = selectedNodes.filter { model.nodes[$0].part != nil }
+        let parts = Set(selected.compactMap { model.nodes[$0].part })
+        let stems = Set(selected.map { Self.nameStem(model.nodes[$0].name) }.filter { !$0.isEmpty })
+        let matches = model.nodes.indices.filter { i in
+            let node = model.nodes[i]
+            guard let part = node.part else { return false }
+            return parts.contains(part) || stems.contains(Self.nameStem(node.name))
+        }
+        selection = Set(matches.map { .node($0) })
+    }
+
+    /// A part name without its trailing number and separators: "Screw M3 (2)" -> "Screw M3".
+    static func nameStem(_ name: String) -> String {
+        var s = Substring(name)
+        while let last = s.last, last.isNumber || " _-#.()[]:".contains(last) { s = s.dropLast() }
+        return String(s)
     }
 
     func ungroup(_ id: UUID) {

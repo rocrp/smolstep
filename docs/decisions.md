@@ -35,3 +35,5 @@ During v1 build-out (2026-12-17):
 22. OCCT is linked once, into `SmolStepCore.framework` (exports only `smol_import`), loaded by two thin XPC services: the app's importer and the Quick Look extension's own importer (an extension cannot reach the app's services). Release app 17 MB, LZMA DMG 4.6 MB.
 23. The blob cache lives in the app group `C9FPMJGKC4.dev.rocry.smolstep`. The Quick Look extension can read it but not write it, so its own imports go to its own container.
 24. Entitlements are declared in project.yml; the generated .entitlements and Info.plist files are not tracked.
+25. Smart grouping (owner, 2026-12-17): on first open, and on ⌥⌘G, each circuit board among siblings is grouped with the parts mounted on it, locked. A board is a plate 0.2–2 mm thick and at least 4 mm wide; a part is mounted when it touches the plate, lies within its outline and is small next to it. Tested against the real flat 49-part enclosure. Assemblies that already are a board are left alone.
+26. Explode animation: ⌘E animates the slider to 1, or back to 0, with an ease-in-out curve over 1.2 s, driven by the view's display link. Touching a slider stops it.

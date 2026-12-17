@@ -3,7 +3,10 @@
 A small, free and open-source STEP (`.step`/`.stp`) viewer for macOS, built around an explode slider.
 
 - **Explode slider.** Drag it and an assembly comes apart. Each sub-assembly spreads around its own center. Files with no hierarchy spread from the overall center. A populated circuit board lifts top-side parts up and bottom-side parts down. You can limit the movement to X, Y or Z.
-- **Groups and locks.** Select sibling parts and press ⌘G to make a group that explodes as one block. ⌘L locks or unlocks any assembly or group. A circuit board nested inside a larger assembly starts out locked.
+- **Explode animation.** ⌘E or the play button explodes the model, or puts it back together, in a little over a second.
+- **Groups and locks.** Select parts and press ⌘G to make a group that explodes as one block; parts from several assemblies make one group in each. ⌘L locks or unlocks any assembly or group. A circuit board nested inside a larger assembly starts out locked.
+- **Smart groups.** When you open a file the first time, SmolStep finds circuit boards in flat assemblies and groups each board with the parts mounted on it, so the board stays together while the case comes apart. Run it again with ⌥⌘G.
+- **Select similar parts.** ⌃⌘A selects every copy of the selected part and every part named like it (`Screw 1` … `Screw 8`), ready to hide or group.
 - **Part tree.** Shows the assembly and its parts. You can hide (⌘⌫) or isolate (⇧⌘I) parts. Clicking a part in the view selects it in the tree.
 - **Section plane.** A plane along X, Y or Z, with its position shown in millimetres and a flip option.
 - **X-ray.** Makes everything except the selection see-through.
