@@ -28,3 +28,10 @@ After the spike (2026-12-17, see `spike-2026-12.md`):
 
 19. Import runs in a per-import XPC helper that exits afterwards (`MallocLargeCache=0`), receiving input/output file descriptors from the app. Only the helper links OCCT. The app and Quick Look read cache blobs.
 20. OCCT is built `-Os` without LTO.
+
+During v1 build-out (2026-12-17):
+
+21. UI is AppKit (NSDocument, NSSplitViewController with sidebar and inspector, NSOutlineView), per the owner. No SwiftUI.
+22. OCCT is linked once, into `SmolStepCore.framework` (exports only `smol_import`), loaded by two thin XPC services: the app's importer and the Quick Look extension's own importer (an extension cannot reach the app's services). Release app 17 MB, LZMA DMG 4.6 MB.
+23. The blob cache lives in the app group `C9FPMJGKC4.dev.rocry.smolstep`. The Quick Look extension can read it but not write it, so its own imports go to its own container.
+24. Entitlements are declared in project.yml; the generated .entitlements and Info.plist files are not tracked.
