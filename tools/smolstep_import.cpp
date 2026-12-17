@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
   std::printf("colored_vertices %llu\n", colored);
   std::printf("bounds_mm [%.2f %.2f %.2f] .. [%.2f %.2f %.2f]\n", h->boundsMin[0], h->boundsMin[1], h->boundsMin[2],
               h->boundsMax[0], h->boundsMax[1], h->boundsMax[2]);
-  for (uint64_t i = 0; i < h->nodes.count && i < 12; i++) {
+  for (uint64_t i = 0; i < h->nodes.count && i < 200; i++) {
     const SmolNode& n = nodes[i];
     std::printf("%*s%.*s%s  size [%.1f %.1f %.1f]\n", (int)n.depth * 2, "", (int)n.nameLength, strings + n.nameOffset,
                 n.part == SMOL_NONE ? "/" : "", n.boundsMax[0] - n.boundsMin[0], n.boundsMax[1] - n.boundsMin[1],

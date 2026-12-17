@@ -54,7 +54,20 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         }
         viewerController.showProgress("Opening \(fileURL.lastPathComponent)…")
         do {
-            let state = DocumentState(model: try await ImportClient.load(fileURL))
+            let (model, contentKey) = try await ImportClient.load(fileURL)
+            let state = DocumentState(model: model)
+            if !Self.debugOverrides, let saved = SavedState.load(fileURL: fileURL, contentKey: contentKey) {
+                state.apply(saved)
+            }
+            state.observe { [weak self] _ in self?.scheduleSave(fileURL: fileURL, contentKey: contentKey) }
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window,
+                                                   queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.saveTask != nil else { return }
+                    self.saveTask?.cancel()
+                    state.savedState().save(fileURL: fileURL, contentKey: contentKey)
+                }
+            }
             document_ = state
             treeController.document = state
             inspectorController.document = state
@@ -68,6 +81,26 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             viewerController.showError(error.localizedDescription)
         }
     }
+
+    private var saveTask: Task<Void, Never>?
+
+    /// Saves view state a moment after the last change, so slider drags write once.
+    private func scheduleSave(fileURL: URL, contentKey: String) {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let state = self?.document_ else { return }
+            state.savedState().save(fileURL: fileURL, contentKey: contentKey)
+        }
+    }
+
+    #if DEBUG
+    private static var debugOverrides: Bool { UserDefaults.standard.object(forKey: "debugExplode") != nil
+        || UserDefaults.standard.object(forKey: "debugSection") != nil
+        || UserDefaults.standard.object(forKey: "debugXray") != nil }
+    #else
+    private static let debugOverrides = false
+    #endif
 
     // MARK: Toolbar
 

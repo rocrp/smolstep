@@ -21,20 +21,21 @@ enum ImportClient {
     /// Must change whenever the blob format or import options change.
     static let cacheVersion = "v1-d0.001-a0.35"
 
-    static func load(_ fileURL: URL) async throws -> MeshModel {
+    /// Loads the model and returns it with the file's content key (used for saved state).
+    static func load(_ fileURL: URL) async throws -> (MeshModel, String) {
         let key = try await Task.detached(priority: .userInitiated) { try contentKey(of: fileURL) }.value
         let blobURL = try cacheDirectory().appending(path: "\(key).smolblob")
         if FileManager.default.fileExists(atPath: blobURL.path) {
             if let model = try? MeshModel(contentsOf: blobURL) {
                 log.info("cache hit \(fileURL.lastPathComponent, privacy: .public)")
-                return model
+                return (model, key)
             }
             try? FileManager.default.removeItem(at: blobURL)
         }
         let started = ContinuousClock.now
         try await importBlob(from: fileURL, to: blobURL)
         log.info("imported \(fileURL.lastPathComponent, privacy: .public) in \(ContinuousClock.now - started)")
-        return try MeshModel(contentsOf: blobURL)
+        return (try MeshModel(contentsOf: blobURL), key)
     }
 
     static func cacheDirectory() throws -> URL {

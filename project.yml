@@ -62,7 +62,9 @@ targets:
   SmolStepTests:
     type: bundle.unit-test
     platform: macOS
-    sources: [Tests]
+    sources:
+      - path: Tests
+        excludes: ["Fixtures/README.md"]
     dependencies:
       - target: SmolStep
     settings:

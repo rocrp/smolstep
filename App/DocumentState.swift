@@ -64,6 +64,58 @@ final class DocumentState {
         #endif
     }
 
+    // MARK: Saved state
+
+    func savedState() -> SavedState {
+        let paths = model.namePaths()
+        func path(_ key: ExplodeKey) -> String? {
+            switch key {
+            case .node(let n): paths[n]
+            case .group(let id): groups.first { $0.id == id }.map { "group:\($0.name)" }
+            }
+        }
+        return SavedState(
+            groups: groups.map { g in
+                SavedState.Group(name: g.name, members: g.members.map { paths[$0] }, locked: rigid.contains(.group(g.id)))
+            },
+            locked: rigid.compactMap { key in if case .node(let n) = key { paths[n] } else { nil } }.sorted(),
+            hidden: hidden.compactMap(path).sorted(),
+            explode: explode, explodeAxis: explodeAxis.rawValue,
+            section: .init(enabled: section.enabled, axis: section.axis, position: section.position,
+                           flipped: section.flipped),
+            showEdges: showEdges, xray: xray)
+    }
+
+    /// Applies saved state; entries whose paths no longer exist are dropped.
+    func apply(_ saved: SavedState) {
+        let paths = model.namePaths()
+        let nodeOf = Dictionary(paths.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        groups = []
+        var groupKeys = [String: ExplodeKey]()
+        var locked = Set<ExplodeKey>()
+        for g in saved.groups {
+            let members = g.members.compactMap { nodeOf[$0] }
+            guard members.count >= 2, Set(members.map { model.nodes[$0].parent }).count == 1 else { continue }
+            let group = PartGroup(id: UUID(), name: g.name, members: members)
+            groups.append(group)
+            groupKeys["group:\(g.name)"] = .group(group.id)
+            if g.locked { locked.insert(.group(group.id)) }
+        }
+        locked.formUnion(saved.locked.compactMap { nodeOf[$0] }.map { .node($0) })
+        rigid = locked
+        hidden = Set(saved.hidden.compactMap { groupKeys[$0] ?? nodeOf[$0].map { .node($0) } })
+        layout = ExplodeLayout(model: model, groups: groups)
+        rebuildTree()
+        explode = min(max(saved.explode, 0), 1)
+        explodeAxis = ExplodeAxis(rawValue: saved.explodeAxis) ?? .auto
+        section = SectionSettings(enabled: saved.section.enabled, axis: min(max(saved.section.axis, 0), 2),
+                                  position: min(max(saved.section.position, 0), 1), flipped: saved.section.flipped)
+        showEdges = saved.showEdges
+        xray = saved.xray
+        notify(.tree)
+        notify(.scene)
+    }
+
     func observe(_ observer: @escaping (Change) -> Void) { observers.append(observer) }
 
     private func notify(_ change: Change) { for observer in observers { observer(change) } }
