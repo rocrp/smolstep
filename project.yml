@@ -28,6 +28,10 @@ targets:
     sources:
       - path: App
         excludes: ["*.entitlements", "Info.plist"]
+      - path: ThirdParty/OCCT/LICENSE_LGPL_21.txt
+        buildPhase: resources
+      - path: ThirdParty/OCCT/OCCT_LGPL_EXCEPTION.txt
+        buildPhase: resources
     dependencies:
       - target: SmolStepCore
         embed: true

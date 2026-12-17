@@ -1,4 +1,5 @@
 import Foundation
+import MetalKit
 import Testing
 @testable import SmolStep
 
@@ -42,4 +43,27 @@ struct ImportTests {
         #expect(restored.explode == 0.4)
         #expect(restored.offsets == state.offsets)
     }
+}
+
+@MainActor
+struct PickTests {
+    @Test func clickingTheCenterHitsAPartAndHiddenPartsAreSkipped() async throws {
+        let url = try #require(Bundle(for: Marker.self).url(forResource: "as1_pe_203", withExtension: "stp"))
+        let (model, _) = try await ImportClient.load(url)
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        let renderer = try #require(Renderer(view: view))
+        renderer.load(model)
+        let size = CGSize(width: 400, height: 300)
+        let center = CGPoint(x: 200, y: 150)
+        let hit = try #require(renderer.pick(at: center, in: size))
+        #expect(model.nodes[hit].part != nil)
+        #expect(renderer.pick(at: CGPoint(x: 2, y: 2), in: size) == nil)  // empty corner
+
+        let state = DocumentState(model: model)
+        state.setHidden([.node(hit)], true)
+        renderer.scene = state.sceneState(offsets: state.offsets)
+        #expect(renderer.pick(at: center, in: size) != hit)
+    }
+
+    private final class Marker {}
 }

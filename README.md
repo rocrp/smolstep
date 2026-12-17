@@ -1,0 +1,49 @@
+# SmolStep
+
+A small, free and open-source STEP (`.step`/`.stp`) viewer for macOS, built around an explode slider.
+
+- **Explode slider.** Drag it and an assembly comes apart. Each sub-assembly spreads around its own center. Files with no hierarchy spread from the overall center. A populated circuit board lifts top-side parts up and bottom-side parts down. You can limit the movement to X, Y or Z.
+- **Groups and locks.** Select sibling parts and press ⌘G to make a group that explodes as one block. ⌘L locks or unlocks any assembly or group. A circuit board nested inside a larger assembly starts out locked.
+- **Part tree.** Shows the assembly and its parts. You can hide (⌘⌫) or isolate (⇧⌘I) parts. Clicking a part in the view selects it in the tree.
+- **Section plane.** A plane along X, Y or Z, with its position shown in millimetres and a flip option.
+- **X-ray.** Makes everything except the selection see-through.
+- **Edges.** Shows each part's edges as lines.
+- **Size.** Bounding-box size in millimetres for the selection or the whole model.
+- **Quick Look.** Press Space in Finder to preview a STEP file.
+- **Remembered settings.** Groups, locks, visibility and view settings are saved per file and survive re-exports of that file. SmolStep never modifies your STEP files.
+
+macOS 15 or later, Apple Silicon only. The app is about 17 MB, or 5 MB as a compressed disk image.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Drag, or two-finger scroll on a trackpad | Orbit |
+| Right-drag, Option-drag, or Shift + two-finger scroll | Pan |
+| Pinch, or mouse scroll wheel | Zoom |
+| Click / ⌘-click | Select / add to the selection |
+| Double-click or ⌘0 | Fit the model in the window |
+
+## Build
+
+Requires Xcode 27, `just`, `cmake`, `ninja` and `xcodegen` (all from Homebrew).
+
+```sh
+just occt    # build the minimal static OpenCascade 8.0.2 into .build/ (about 4 minutes)
+just app     # generate the Xcode project and build the Debug app
+just test    # unit and end-to-end import tests
+just import FILE.step   # run the importer from the command line and print a summary
+```
+
+## How it works
+
+- **Importer.** The importer (`Core/`) reads STEP with OpenCascade's XCAF (assembly tree, names, colors and units) and meshes each unique part once. It writes the result as a memory-mappable blob (`Core/include/smolstep/blob.h`).
+- **Separate import process.** OpenCascade's peak memory is about 10× the file size, and memory macOS has freed stays charged to the process, so the import runs in a short-lived XPC service that exits afterwards. The app maps the cached blob, so a 47 MB assembly costs it about 100 MB.
+- **Cache.** Blobs are keyed by content hash and live in an app-group cache. The Quick Look extension reads that cache and has its own importer for files the app hasn't opened. It writes those blobs to its own container, because it cannot write to the shared cache.
+- **User interface.** AppKit and Metal (4× MSAA). The window redraws only when something changes.
+
+Measurements and design decisions are in [`docs/`](docs/).
+
+## License
+
+SmolStep is MIT licensed. It statically links [Open CASCADE Technology](https://github.com/Open-Cascade-SAS/OCCT) under the LGPL 2.1 with the OCCT exception; see [`ThirdParty/OCCT`](ThirdParty/OCCT/).
