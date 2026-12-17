@@ -104,6 +104,13 @@ void storeMatrix(const gp_Trsf& t, float out[16]) {
   }
 }
 
+void unionBounds(float* lo, float* hi, const float* childLo, const float* childHi) {
+  for (int k = 0; k < 3; k++) {
+    lo[k] = std::min(lo[k], childLo[k]);
+    hi[k] = std::max(hi[k], childHi[k]);
+  }
+}
+
 struct Builder {
   SmolImportOptions options;
   Handle(XCAFDoc_ShapeTool) shapeTool;
@@ -189,8 +196,10 @@ struct Builder {
           gp_Dir n = tri->Normal(i).Transformed(trsf);
           if (reversed) n.Reverse();
           SmolVertex v{};
-          v.position[0] = (float)p.X(), v.position[1] = (float)p.Y(), v.position[2] = (float)p.Z();
-          v.normal[0] = (float)n.X(), v.normal[1] = (float)n.Y(), v.normal[2] = (float)n.Z();
+          const float position[3] = {(float)p.X(), (float)p.Y(), (float)p.Z()};
+          const float normal[3] = {(float)n.X(), (float)n.Y(), (float)n.Z()};
+          std::copy(position, position + 3, v.position);
+          std::copy(normal, normal + 3, v.normal);
           std::memcpy(v.color, &color, 4);
           vertices.push_back(v);
         }
@@ -228,7 +237,7 @@ struct Builder {
     part.edgeVertexCount = (uint32_t)(edgeVertices.size() / 3) - part.edgeVertexStart;
     float lo[3] = {INFINITY, INFINITY, INFINITY}, hi[3] = {-INFINITY, -INFINITY, -INFINITY};
     for (uint32_t i = part.vertexStart; i < part.vertexStart + part.vertexCount; i++)
-      for (int k = 0; k < 3; k++) lo[k] = std::min(lo[k], vertices[i].position[k]), hi[k] = std::max(hi[k], vertices[i].position[k]);
+      unionBounds(lo, hi, vertices[i].position, vertices[i].position);
     if (part.vertexCount == 0) std::fill(lo, lo + 3, 0.0f), std::fill(hi, hi + 3, 0.0f);
     std::copy(lo, lo + 3, part.boundsMin);
     std::copy(hi, hi + 3, part.boundsMax);
@@ -303,10 +312,6 @@ struct Builder {
     return name;
   }
 };
-
-void unionBounds(float* lo, float* hi, const float* childLo, const float* childHi) {
-  for (int k = 0; k < 3; k++) lo[k] = std::min(lo[k], childLo[k]), hi[k] = std::max(hi[k], childHi[k]);
-}
 
 void writeAll(int fd, const void* data, size_t size) {
   const char* p = (const char*)data;

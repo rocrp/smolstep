@@ -1,0 +1,84 @@
+name: SmolStep
+options:
+  bundleIdPrefix: dev.rocry
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: C9FPMJGKC4
+    CODE_SIGN_STYLE: Automatic
+    ARCHS: arm64
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_HARDENED_RUNTIME: YES
+    SWIFT_VERSION: "6.0"
+targets:
+  SmolStep:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+        excludes: ["*.entitlements", "Info.plist"]
+    dependencies:
+      - target: SmolStepImporter
+        embed: true
+    entitlements:
+      path: App/SmolStep.entitlements
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: SmolStep
+        LSApplicationCategoryType: public.app-category.graphics-design
+        NSHumanReadableCopyright: MIT License
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: STEP Model
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.iso.step, com.shapr3d.step]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.iso.step
+            UTTypeDescription: STEP Model
+            UTTypeConformsTo: [public.data, public.3d-content]
+            UTTypeTagSpecification:
+              public.filename-extension: [step, stp, STEP, STP]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rocry.smolstep
+        PRODUCT_NAME: SmolStep
+        SWIFT_OBJC_BRIDGING_HEADER: App/SmolStep-Bridging-Header.h
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/include"]
+        GENERATE_INFOPLIST_FILE: NO
+  SmolStepImporter:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - path: Importer
+        excludes: ["*.entitlements", "Info.plist"]
+      - path: Core/src
+    entitlements:
+      path: Importer/Importer.entitlements
+    info:
+      path: Importer/Info.plist
+      properties:
+        CFBundleDisplayName: SmolStep Importer
+        XPCService:
+          ServiceType: Application
+          EnvironmentVariables:
+            MallocLargeCache: "0"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rocry.smolstep.importer
+        PRODUCT_NAME: dev.rocry.smolstep.importer
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        GCC_OPTIMIZATION_LEVEL: s
+        OTHER_CPLUSPLUSFLAGS: ["$(inherited)", "-ffunction-sections", "-fdata-sections", "-Wno-deprecated-declarations"]
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/include"]
+        SYSTEM_HEADER_SEARCH_PATHS: ["$(SRCROOT)/.build/occt/8.0.2/include/opencascade"]
+        LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/.build/occt/8.0.2/lib"]
+        OTHER_LDFLAGS: ["-lTKDESTEP", "-lTKXCAF", "-lTKMesh", "-lTKVCAF", "-lTKV3d", "-lTKService", "-lTKHLR",
+                        "-lTKCAF", "-lTKLCAF", "-lTKCDF", "-lTKBO", "-lTKPrim", "-lTKXSBase", "-lTKDE",
+                        "-lTKShHealing", "-lTKTopAlgo", "-lTKGeomAlgo", "-lTKGeomBase", "-lTKBRep",
+                        "-lTKG3d", "-lTKG2d", "-lTKMath", "-lTKernel", "-framework", "AppKit", "-framework", "IOKit"]
+        STRIP_INSTALLED_PRODUCT: YES

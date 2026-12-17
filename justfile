@@ -26,3 +26,15 @@ probe: occt
 # Measure a STEP file with the spike probe: time, memory, triangles
 measure FILE *ARGS: probe
     /usr/bin/time -l .build/spike/step-probe "{{FILE}}" {{ARGS}}
+
+# Generate the Xcode project
+gen:
+    xcodegen generate --quiet
+
+# Build the app (Debug) into .build/DerivedData
+app: occt gen
+    xcodebuild -project SmolStep.xcodeproj -scheme SmolStep -configuration Debug -derivedDataPath .build/DerivedData -allowProvisioningUpdates build -quiet
+
+# Build and launch the app, optionally opening FILE
+run FILE="": app
+    open -n .build/DerivedData/Build/Products/Debug/SmolStep.app {{ if FILE != "" { "--args" } else { "" } }}
