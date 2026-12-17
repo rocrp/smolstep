@@ -17,6 +17,11 @@ core: occt
 import FILE OUT="/tmp/smolstep.smolblob": core
     .build/core/smolstep-import "{{FILE}}" "{{OUT}}"
 
+# Rewrite the IGES test fixtures in Tests/Fixtures
+iges-fixtures: core
+    cmake --build .build/core --target make-iges-fixtures
+    .build/core/make-iges-fixtures Tests/Fixtures
+
 # Build the step-probe spike CLI
 probe: occt
     cmake -S spike -B .build/spike -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/{{occt}}" >/dev/null

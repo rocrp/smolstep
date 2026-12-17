@@ -1,6 +1,7 @@
 import Foundation
 import MetalKit
 import Testing
+import simd
 @testable import SmolStep
 
 /// End to end: fixture STEP -> importer XPC service -> blob cache -> model -> saved state.
@@ -86,4 +87,32 @@ struct PickTests {
     }
 
     private final class Marker {}
+}
+
+/// IGES through the same XCAF path as STEP; the fixtures come from tools/make_iges_fixtures.cpp.
+@MainActor
+struct IgesImportTests {
+    private final class Marker {}
+
+    @Test func readsInchesNamesColorsAndSplitsSolids() async throws {
+        let model = try await MeshImportTests.load("inch_assembly.igs")
+        #expect(model.nodes.map(\.name) == ["BRACKET", "Solid 1", "Solid 2", "Solid 3", "SHIM"])
+        // 4 x 2 x 0.25 in plate, 1 in pins standing on it.
+        let bracket = try MeshImportTests.node(model, "BRACKET")
+        #expect(simd_distance(model.nodes[bracket].size, [101.6, 50.8, 31.75]) < 0.01)
+        let plate = model.children[bracket][0]
+        #expect(MeshImportTests.colors(model, node: plate) == [[255, 0, 0, 255]])
+        #expect(MeshImportTests.colors(model, node: model.children[bracket][1]) == [[0, 0, 255, 255]])
+        #expect(MeshImportTests.colors(model, node: try MeshImportTests.node(model, "SHIM")) == [[0, 255, 0, 255]])
+        #expect(model.parts[try #require(model.nodes[plate].part)].edgeVertexCount > 0)
+        let state = DocumentState(model: model)
+        state.explode = 1
+        #expect(state.offsets[model.children[bracket][1]] != state.offsets[model.children[bracket][2]])
+    }
+
+    @Test func readsSurfacesWithoutSolids() async throws {
+        let model = try await MeshImportTests.load("surfaces.igs")
+        #expect(model.nodes.map(\.name) == ["SURFACES"])
+        #expect(simd_distance(model.nodes[0].size, [55, 20, 10]) < 0.01)
+    }
 }

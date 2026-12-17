@@ -4,6 +4,8 @@
 
 #include <Standard_Failure.hxx>
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -11,7 +13,18 @@
 namespace smol {
 namespace {
 
-enum class Format { step, threeMF, stl };
+enum class Format { step, iges, threeMF, stl };
+
+// IGES: 80-column records whose column 73 names the section; a file starts with the Start
+// (S) section, or the Flag (C/B) section of compressed and binary forms, which OpenCascade
+// does not read.
+bool isIges(const MappedFile& input) {
+  const char* p = input.data();
+  const char* eol = (const char*)std::memchr(p, '\n', std::min<size_t>(input.size(), 200));
+  size_t length = eol ? (size_t)(eol - p) : std::min<size_t>(input.size(), 200);
+  if (length > 0 && p[length - 1] == '\r') length--;
+  return length >= 80 && length <= 82 && p[72] == 'S' && std::isdigit((unsigned char)p[79]);
+}
 
 // The format comes from the content, not the name: the services only get descriptors.
 Format detectFormat(const MappedFile& input) {
@@ -22,8 +35,9 @@ Format detectFormat(const MappedFile& input) {
   if (size >= 3 && std::memcmp(p, "\xEF\xBB\xBF", 3) == 0) i = 3;
   while (i < size && i < 4096 && (p[i] == ' ' || p[i] == '\t' || p[i] == '\r' || p[i] == '\n')) i++;
   if (size - i >= 12 && std::memcmp(p + i, "ISO-10303-21", 12) == 0) return Format::step;
+  if (isIges(input)) return Format::iges;
   if (isStl(input)) return Format::stl;
-  throw ImportError{SMOL_IMPORT_READ_FAILED, "not a STEP, 3MF or STL file"};
+  throw ImportError{SMOL_IMPORT_READ_FAILED, "not a STEP, IGES, 3MF or STL file"};
 }
 
 void run(int inFd, int outFd, const SmolImportOptions& options) {
@@ -31,6 +45,7 @@ void run(int inFd, int outFd, const SmolImportOptions& options) {
   BlobBuilder builder;
   switch (detectFormat(input)) {
     case Format::step: importStep(input, options, builder); break;
+    case Format::iges: importIges(inFd, options, builder); break;
     case Format::threeMF: import3mf(input, builder); break;
     case Format::stl: importStl(input, builder); break;
   }

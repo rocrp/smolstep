@@ -1,12 +1,16 @@
-// CAD formats with exact geometry, read through OpenCascade's XCAF document: assembly tree,
-// names, colors and units. Parts are B-reps, meshed here.
+// CAD formats with exact geometry (STEP, IGES), read through OpenCascade's XCAF document:
+// assembly tree, names, colors and units. Parts are B-reps (or bare surfaces), meshed here.
 #include "builder.h"
 
 #include <BRepBndLib.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <IFSelect_ReturnStatus.hxx>
+#include <IGESCAFControl_Reader.hxx>
+#include <Message.hxx>
+#include <Message_PrinterOStream.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_List.hxx>
 #include <NCollection_Sequence.hxx>
@@ -22,6 +26,8 @@
 #include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <UnitsMethods_LengthUnit.hxx>
 #include <XCAFApp_Application.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
@@ -106,24 +112,28 @@ struct XcafReader {
     }
   }
 
+  using FaceColors = NCollection_IndexedDataMap<TopoDS_Shape, uint32_t, TopTools_ShapeMapHasher>;
+
   uint32_t addPart(const TDF_Label& label) {
     TCollection_AsciiString entry;
     TDF_Tool::Entry(label, entry);
     auto found = partByEntry.find(entry.ToCString());
     if (found != partByEntry.end()) return found->second;
+    FaceColors faceColors;
+    collectFaceColors(label, faceColors);
+    uint32_t index = meshShape(XCAFDoc_ShapeTool::GetShape(label), labelName(label), faceColors);
+    partByEntry.emplace(entry.ToCString(), index);
+    return index;
+  }
 
-    TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(label);
-    SmolPart part = b.beginPart(labelName(label));
-
+  uint32_t meshShape(const TopoDS_Shape& shape, const std::string& name, const FaceColors& faceColors) {
+    SmolPart part = b.beginPart(name);
     Bnd_Box box;
     if (!shape.IsNull()) BRepBndLib::Add(shape, box);
     if (!shape.IsNull() && !box.IsVoid()) {
       double diag = std::sqrt(box.SquareExtent());
       double linear = std::max(diag * options.relativeDeflection, 0.001);
       BRepMesh_IncrementalMesh mesher(shape, linear, false, options.angularDeflection, true);
-
-      NCollection_IndexedDataMap<TopoDS_Shape, uint32_t, TopTools_ShapeMapHasher> faceColors;
-      collectFaceColors(label, faceColors);
 
       for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
         const TopoDS_Face& face = TopoDS::Face(ex.Current());
@@ -176,9 +186,48 @@ struct XcafReader {
       }
     }
 
-    uint32_t index = b.finishPart(part);
-    partByEntry.emplace(entry.ToCString(), index);
-    return index;
+    return b.finishPart(part);
+  }
+
+  // IGES files often put every solid of a model into one compound. Shows each solid as its
+  // own part under `index`, so the model explodes; loose faces and shells (surface models)
+  // stay together as one part. Returns false when there is nothing to split.
+  bool splitSolids(const TDF_Label& label, uint32_t index, uint32_t depth) {
+    TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(label);
+    if (shape.IsNull() || shape.ShapeType() != TopAbs_COMPOUND) return false;
+    std::vector<TopoDS_Shape> solids;
+    TopoDS_Compound rest;
+    BRep_Builder builder;
+    builder.MakeCompound(rest);
+    bool hasRest = false;
+    for (TopoDS_Iterator it(shape); it.More(); it.Next()) {
+      const TopoDS_Shape& child = it.Value();
+      if (TopExp_Explorer(child, TopAbs_SOLID).More()) {
+        solids.push_back(child);
+      } else {
+        builder.Add(rest, child);
+        hasRest = true;
+      }
+    }
+    if (solids.size() + (hasRest ? 1 : 0) < 2) return false;
+
+    FaceColors faceColors;
+    collectFaceColors(label, faceColors);
+    auto add = [&](const TopoDS_Shape& child, std::string name) {
+      uint32_t node = b.pushNode(name, Affine(), index, depth + 1);
+      uint32_t part = meshShape(child, name, faceColors);
+      if (b.parts[part].vertexCount == 0) return b.dropLastNode();
+      b.nodes[node].part = part;
+      b.commitNode(node);
+    };
+    for (const TopoDS_Shape& solid : solids) {
+      TDF_Label sub;
+      std::string name;
+      if (shapeTool->FindSubShape(label, solid, sub)) name = displayName(sub);
+      add(solid, name.empty() ? "Solid " + std::to_string(b.nodes[index].childCount + 1) : name);
+    }
+    if (hasRest) add(rest, "Surfaces");
+    return true;
   }
 
   // Adds `shapeLabel` (an assembly or part prototype) as a node. `nameLabel` carries the
@@ -201,7 +250,7 @@ struct XcafReader {
         addNode(referred, component, XCAFDoc_ShapeTool::GetLocation(component), index, depth + 1);
       }
       b.collapseSingleLeaf(index, local);
-    } else {
+    } else if (!(iges && splitSolids(shapeLabel, index, depth))) {
       uint32_t part = addPart(shapeLabel);
       if (b.parts[part].vertexCount > 0) b.nodes[index].part = part;
     }
@@ -214,13 +263,33 @@ struct XcafReader {
   }
 
   // Occurrence or product name; XCAF's generated reference names ("=>[0:1:1:3]") count as none.
-  static std::string displayName(const TDF_Label& label) {
+  bool iges = false;
+  Handle(XCAFDoc_ShapeTool) shapeTool;
+
+  static bool isEntityLabel(const std::string& name) {
+    size_t space = name.rfind(' ');
+    return space != std::string::npos && space + 1 < name.size() &&
+           name.find_first_not_of("0123456789", space + 1) == std::string::npos;
+  }
+
+  std::string displayName(const TDF_Label& label) const {
     std::string name = labelName(label);
     // "Open CASCADE STEP translator 7.9 1" is what OCCT writes for unnamed products.
     if (name.rfind("=>[", 0) == 0 || name.rfind("Open CASCADE STEP translator", 0) == 0) return {};
+    // IGES entities without a name get their type and number ("Solid 12", "Trimmed surface 7").
+    if (iges && isEntityLabel(name)) return {};
     return name;
   }
 };
+
+void addTree(const Handle(TDocStd_Document)& doc, const SmolImportOptions& options, bool iges, BlobBuilder& builder) {
+  XcafReader r{options, builder, {}};
+  r.iges = iges;
+  r.shapeTool = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
+  NCollection_Sequence<TDF_Label> roots;
+  r.shapeTool->GetFreeShapes(roots);
+  for (const TDF_Label& root : roots) r.addNode(root, root, TopLoc_Location(), SMOL_NONE, 0);
+}
 
 }  // namespace
 
@@ -249,12 +318,32 @@ void importStep(const MappedFile& input, const SmolImportOptions& options, BlobB
     if (!reader.Transfer(doc)) throw ImportError{SMOL_IMPORT_TRANSFER_FAILED, "STEP file has no transferable shapes"};
   }
 
-  XcafReader r{options, builder, {}};
-  NCollection_Sequence<TDF_Label> roots;
-  XCAFDoc_DocumentTool::ShapeTool(doc->Main())->GetFreeShapes(roots);
-  for (const TDF_Label& root : roots) r.addNode(root, root, TopLoc_Location(), SMOL_NONE, 0);
+  addTree(doc, options, false, builder);
   app->Close(doc);
   builder.finish("STEP file has no surfaces to show");
+}
+
+void importIges(int fd, const SmolImportOptions& options, BlobBuilder& builder) {
+  Handle(XCAFApp_Application) app = XCAFApp_Application::GetApplication();
+  Handle(TDocStd_Document) doc;
+  app->NewDocument("BinXCAF", doc);
+  XCAFDoc_DocumentTool::SetLengthUnit(doc, 1.0, UnitsMethods_LengthUnit_Millimeter);
+  // The IGES reader reports progress on the default messenger's standard output.
+  Message::DefaultMessenger()->RemovePrinters(STANDARD_TYPE(Message_PrinterOStream));
+  {
+    IGESCAFControl_Reader reader;
+    reader.SetColorMode(true);
+    reader.SetNameMode(true);
+    reader.SetLayerMode(false);
+    // OpenCascade reads IGES from a path only; this one names the descriptor we were given.
+    const std::string path = "/dev/fd/" + std::to_string(fd);
+    if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
+      throw ImportError{SMOL_IMPORT_READ_FAILED, "not a readable IGES file"};
+    if (!reader.Transfer(doc)) throw ImportError{SMOL_IMPORT_TRANSFER_FAILED, "IGES file has no transferable shapes"};
+  }
+  addTree(doc, options, true, builder);
+  app->Close(doc);
+  builder.finish("IGES file has no surfaces to show");
 }
 
 }  // namespace smol

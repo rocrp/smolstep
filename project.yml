@@ -60,6 +60,11 @@ targets:
             NSDocumentClass: $(PRODUCT_MODULE_NAME).StepDocument
             LSHandlerRank: Alternate
             LSItemContentTypes: [org.iso.step, com.shapr3d.step, com.shapr3d.stp, com.bambulab.step, com.macstep.step]
+          - CFBundleTypeName: IGES Model
+            CFBundleTypeRole: Viewer
+            NSDocumentClass: $(PRODUCT_MODULE_NAME).StepDocument
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [dev.rocry.smolstep.iges, com.shapr3d.iges, com.shapr3d.igs, com.macstep.iges]
           - CFBundleTypeName: 3MF Model
             CFBundleTypeRole: Viewer
             NSDocumentClass: $(PRODUCT_MODULE_NAME).StepDocument
@@ -77,6 +82,12 @@ targets:
             UTTypeConformsTo: [public.data, public.3d-content]
             UTTypeTagSpecification:
               public.filename-extension: [step, stp, STEP, STP]
+          - UTTypeIdentifier: dev.rocry.smolstep.iges
+            UTTypeDescription: IGES Model
+            UTTypeConformsTo: [public.data, public.3d-content]
+            UTTypeTagSpecification:
+              public.filename-extension: [igs, iges, IGS, IGES]
+              public.mime-type: [model/iges, application/iges]
           - UTTypeIdentifier: dev.rocry.smolstep.3mf
             UTTypeDescription: 3MF Model
             UTTypeConformsTo: [public.data, public.3d-content]
@@ -128,7 +139,7 @@ targets:
         SYSTEM_HEADER_SEARCH_PATHS: ["$(SRCROOT)/.build/occt/8.0.2/include/opencascade"]
         LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/.build/occt/8.0.2/lib"]
         EXPORTED_SYMBOLS_FILE: Core/exports.txt
-        OTHER_LDFLAGS: ["-lTKDESTEP", "-lTKXCAF", "-lTKMesh", "-lTKVCAF", "-lTKV3d", "-lTKService", "-lTKHLR",
+        OTHER_LDFLAGS: ["-lTKDESTEP", "-lTKDEIGES", "-lTKBool", "-lTKXCAF", "-lTKMesh", "-lTKVCAF", "-lTKV3d", "-lTKService", "-lTKHLR",
                         "-lTKCAF", "-lTKLCAF", "-lTKCDF", "-lTKBO", "-lTKPrim", "-lTKXSBase", "-lTKDE",
                         "-lTKShHealing", "-lTKTopAlgo", "-lTKGeomAlgo", "-lTKGeomBase", "-lTKBRep",
                         "-lTKG3d", "-lTKG2d", "-lTKMath", "-lTKernel", "-lz", "-framework", "AppKit", "-framework", "IOKit"]
@@ -225,6 +236,7 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PreviewViewController
           NSExtensionAttributes:
             QLSupportedContentTypes: [org.iso.step, com.shapr3d.step, com.shapr3d.stp, com.bambulab.step, com.macstep.step,
+                                      dev.rocry.smolstep.iges, com.shapr3d.iges, com.shapr3d.igs, com.macstep.iges,
                                       dev.rocry.smolstep.3mf, com.bambulab.3mf, com.shapr3d.3d-manufacturing.3mf]
             QLSupportsSearchableItems: false
     settings:
