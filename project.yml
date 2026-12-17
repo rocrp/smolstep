@@ -49,6 +49,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: SmolStep
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSPrincipalClass: NSApplication
         LSApplicationCategoryType: public.app-category.graphics-design
         NSHumanReadableCopyright: MIT License
@@ -132,6 +134,8 @@ targets:
       path: Importer/Info.plist
       properties:
         CFBundleDisplayName: SmolStep Importer
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         XPCService:
           ServiceType: Application
           EnvironmentVariables:
@@ -160,6 +164,8 @@ targets:
       path: Preview/Importer-Info.plist
       properties:
         CFBundleDisplayName: SmolStep Preview Importer
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         XPCService:
           ServiceType: Application
           EnvironmentVariables:
@@ -195,6 +201,8 @@ targets:
       path: Preview/Info.plist
       properties:
         CFBundleDisplayName: SmolStep Preview
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.quicklook.preview
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PreviewViewController
