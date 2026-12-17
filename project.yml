@@ -68,6 +68,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.rocry.smolstep
         PRODUCT_NAME: SmolStep
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_OBJC_BRIDGING_HEADER: App/SmolStep-Bridging-Header.h
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/include"]
         GENERATE_INFOPLIST_FILE: NO
