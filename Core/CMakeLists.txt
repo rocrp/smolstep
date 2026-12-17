@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.24)
+project(smolstep_core CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_OSX_ARCHITECTURES arm64)
+set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0)
+find_package(OpenCASCADE CONFIG REQUIRED)
+
+add_library(smolstep_core STATIC src/importer.cpp)
+target_include_directories(smolstep_core PUBLIC include PRIVATE ${OpenCASCADE_INCLUDE_DIR})
+target_compile_options(smolstep_core PRIVATE -ffunction-sections -fdata-sections -Wall -Wno-deprecated-declarations)
+target_link_libraries(smolstep_core PUBLIC TKDESTEP TKXCAF TKMesh)
+
+# smolstep-import IN.step OUT.smolblob: the importer without the XPC service, for tests.
+add_executable(smolstep-import ../tools/smolstep_import.cpp)
+target_link_libraries(smolstep-import PRIVATE smolstep_core)
+target_link_options(smolstep-import PRIVATE -Wl,-dead_strip)

@@ -1,3 +1,5 @@
+occt := ".build/occt/8.0.2"
+
 # List recipes
 default:
     @just --list
@@ -6,12 +8,21 @@ default:
 occt:
     scripts/build-occt.sh
 
+# Build the importer core and the smolstep-import CLI
+core: occt
+    cmake -S Core -B .build/core -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/{{occt}}" >/dev/null
+    cmake --build .build/core
+
+# Import FILE into a blob and print a summary
+import FILE OUT="/tmp/smolstep.smolblob": core
+    .build/core/smolstep-import "{{FILE}}" "{{OUT}}"
+
 # Build the step-probe spike CLI
 probe: occt
-    cmake -S spike -B .build/spike -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/.build/occt/8.0.2" >/dev/null
+    cmake -S spike -B .build/spike -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/{{occt}}" >/dev/null
     cmake --build .build/spike
     strip -o .build/spike/step-probe.stripped .build/spike/step-probe
 
-# Measure a STEP file: time, memory, triangles
+# Measure a STEP file with the spike probe: time, memory, triangles
 measure FILE *ARGS: probe
     /usr/bin/time -l .build/spike/step-probe "{{FILE}}" {{ARGS}}
