@@ -4,8 +4,6 @@ A small, free and open-source STEP (`.step`/`.stp`) viewer for macOS, built arou
 
 ![Exploding an enclosure: the shells open up and the circuit board stays in the middle](docs/demo.gif)
 
-**Download:** the latest signed and notarized DMG is on the [Releases](https://github.com/rocrp/smolstep/releases) page.
-
 - **Explode slider.** Drag it and an assembly comes apart. Each sub-assembly spreads around its own center. Case halves and shells move until they clear what is inside them, so the parts in the middle stay in view. Files with no hierarchy spread from the overall center. A populated circuit board lifts top-side parts up and bottom-side parts down. You can limit the movement to X, Y or Z.
 - **Explode animation.** ⌘E or the play button explodes the model, or puts it back together, in a little over a second.
 - **Groups and locks.** Select parts and press ⌘G to make a group that explodes as one block; parts from several assemblies make one group in each. ⌘L locks or unlocks any assembly or group. A circuit board nested inside a larger assembly starts out locked.
@@ -19,7 +17,14 @@ A small, free and open-source STEP (`.step`/`.stp`) viewer for macOS, built arou
 - **Quick Look.** Press Space in Finder to preview a STEP file.
 - **Remembered settings.** Groups, locks, visibility and view settings are saved per file and survive re-exports of that file. SmolStep never modifies your STEP files.
 
+## Install
+
 macOS 15 or later, Apple Silicon only. The app is about 17 MB, or 5 MB as a compressed disk image.
+
+- **Homebrew:** `brew install --cask rocrp/tap/smolstep`. `brew upgrade` picks up new releases; `brew uninstall --zap smolstep` also removes SmolStep's settings and caches.
+- **Disk image:** the latest signed and notarized DMG is on the [Releases](https://github.com/rocrp/smolstep/releases) page.
+
+Open the app once after installing so Finder uses it for Quick Look previews.
 
 ## Controls
 
@@ -44,7 +49,7 @@ just import FILE.step   # run the importer from the command line and print a sum
 
 ## Release
 
-Push a tag such as `v0.2.0`. The Release workflow builds, signs with Developer ID, notarizes, staples and attaches the DMG to a GitHub release. Its signing secrets live in the `release` environment, which only `v*` tags can use. `just release` does the same build locally.
+Push a tag such as `v0.2.0`. The Release workflow builds, signs with Developer ID, notarizes, staples and attaches the DMG to a GitHub release. Its signing secrets live in the `release` environment, which only `v*` tags can use. It then updates the Homebrew cask in [rocrp/homebrew-tap](https://github.com/rocrp/homebrew-tap). `just release` does the same build locally.
 
 ## How it works
 

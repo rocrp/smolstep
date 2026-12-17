@@ -63,6 +63,26 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" "${{ steps.build.outputs.dmg }}" \
             --title "SmolStep ${GITHUB_REF_NAME#v}" --generate-notes
+      - name: Update the Homebrew cask in rocrp/homebrew-tap
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}  # organization secret, shared with other rocrp releases
+          DMG: ${{ steps.build.outputs.dmg }}
+        run: |
+          [[ -n "$HOMEBREW_TAP_TOKEN" ]] || { echo "HOMEBREW_TAP_TOKEN is not available" >&2; exit 1; }
+          version="${GITHUB_REF_NAME#v}"
+          sha=$(shasum -a 256 "$DMG" | cut -d' ' -f1)
+          tap="$RUNNER_TEMP/homebrew-tap"
+          git clone --depth 1 "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/rocrp/homebrew-tap.git" "$tap"
+          cd "$tap"
+          cask=Casks/smolstep.rb
+          sed -i '' -e "s/^  version \".*\"/  version \"$version\"/" -e "s/^  sha256 \".*\"/  sha256 \"$sha\"/" "$cask"
+          grep -qx "  version \"$version\"" "$cask" && grep -qx "  sha256 \"$sha\"" "$cask" \
+            || { echo "could not update $cask" >&2; exit 1; }
+          if git diff --quiet; then echo "cask is already at $version"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -qam "Update smolstep to $version"
+          git push
       - name: Remove signing material
         if: always()
         run: |
