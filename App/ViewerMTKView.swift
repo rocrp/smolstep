@@ -2,11 +2,12 @@ import AppKit
 import MetalKit
 
 /// MTKView that turns mouse and trackpad input into camera moves and picks.
-/// Drag: orbit. Right-drag or Option-drag: pan. Scroll wheel or pinch: zoom.
+/// Drag: orbit. Right-drag, middle-drag or Option-drag: pan. Scroll wheel or pinch: zoom.
 /// Trackpad two-finger scroll: orbit (Shift: pan). Click: select (Command: add). Double-click: fit.
 final class ViewerMTKView: MTKView {
     var renderer: Renderer?
     var onPick: ((Int?, _ extend: Bool) -> Void)?
+    var onFit: (() -> Void)?
     private var dragged = false
 
     override var acceptsFirstResponder: Bool { true }
@@ -15,7 +16,7 @@ final class ViewerMTKView: MTKView {
 
     override func mouseDown(with event: NSEvent) {
         dragged = false
-        if event.clickCount == 2 { renderer?.fitCamera(); changed() }
+        if event.clickCount == 2 { onFit?() }
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -35,6 +36,11 @@ final class ViewerMTKView: MTKView {
     }
 
     override func rightMouseDragged(with event: NSEvent) {
+        renderer?.camera.pan(dx: Float(event.deltaX), dy: Float(event.deltaY), viewHeight: Float(bounds.height))
+        changed()
+    }
+
+    override func otherMouseDragged(with event: NSEvent) {
         renderer?.camera.pan(dx: Float(event.deltaX), dy: Float(event.deltaY), viewHeight: Float(bounds.height))
         changed()
     }

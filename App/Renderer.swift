@@ -116,10 +116,6 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     /// Fits the model, including the space an explode currently takes (camera.sceneRadius).
-    func fitCamera() {
-        guard let model else { return }
-        camera.fit(center: model.center, radius: max(model.radius, camera.sceneRadius))
-    }
 
     /// Node placement including its explode offset.
     func placement(_ node: Int) -> simd_float4x4 {

@@ -13,11 +13,10 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
 
     init(fileURL: URL?) {
         self.fileURL = fileURL
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 720),
+        let window = NSWindow(contentRect: Self.defaultFrame(),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.minSize = NSSize(width: 720, height: 440)
-        window.setFrameAutosaveName("SmolStepDocument")
         super.init(window: window)
 
         let sidebar = NSSplitViewItem(sidebarWithViewController: treeController)
@@ -28,7 +27,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         inspector.minimumThickness = 240
         inspector.maximumThickness = 320
         splitController.splitViewItems = [sidebar, content, inspector]
+        let frame = window.frame
         window.contentViewController = splitController
+        window.setFrame(frame, display: false)  // the split view would shrink it to its minimum
 
         let toolbar = NSToolbar(identifier: "SmolStepToolbar")
         toolbar.delegate = self
@@ -42,6 +43,19 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         explodeSlider.isEnabled = false
 
         Task { await load() }
+    }
+
+    /// Most of the screen, so the model gets room: 85% of the visible area, at most
+    /// 2000 × 1300 points, centered. Further windows cascade from the front one.
+    private static func defaultFrame() -> NSRect {
+        let screen = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let size = NSSize(width: min(screen.width * 0.85, 2000), height: min(screen.height * 0.85, 1300))
+        var frame = NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2,
+                           width: size.width, height: size.height)
+        if let front = NSApp.keyWindow, front.windowController is DocumentWindowController {
+            frame.origin = NSPoint(x: front.frame.minX + 28, y: front.frame.maxY - 28 - size.height)
+        }
+        return frame
     }
 
     @available(*, unavailable)
@@ -169,7 +183,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     // MARK: Explode animation
 
     private var displayLink: CADisplayLink?
-    private var animation: (from: Float, to: Float, start: CFTimeInterval)?
+    private var animation: (from: Float, to: Float, start: CFTimeInterval, camera: (Camera, Camera)?)?
     private var lastAnimatedValue: Float?
     private static let animationDuration: CFTimeInterval = 1.2
 
@@ -179,7 +193,11 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         guard let d = document_ else { return }
         let target: Float
         if let running = animation { target = running.to > 0.5 ? 0 : 1 } else { target = d.explode > 0.5 ? 0 : 1 }
-        animation = (d.explode, target, CACurrentMediaTime())
+        // Frame the end state on the way: zoom out while exploding, back in while assembling.
+        let cameras = viewerController.currentCamera.flatMap { from in
+            viewerController.fittedCamera(explode: target).map { (from, $0) }
+        }
+        animation = (d.explode, target, CACurrentMediaTime(), cameras)
         lastAnimatedValue = d.explode
         if displayLink == nil {
             let link = viewerController.view.displayLink(target: self, selector: #selector(animationFrame(_:)))
@@ -197,6 +215,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         let p = Float(min((link.targetTimestamp - a.start) / duration, 1))
         let eased = p < 0.5 ? 4 * p * p * p : 1 - pow(-2 * p + 2, 3) / 2  // ease in-out cubic
         d.explode = a.from + (a.to - a.from) * eased
+        if let (from, to) = a.camera { viewerController.moveCamera(from: from, to: to, progress: eased) }
         lastAnimatedValue = d.explode
         if p >= 1 { stopAnimation() }
     }

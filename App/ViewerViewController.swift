@@ -29,6 +29,7 @@ final class ViewerViewController: NSViewController {
         metalView.renderer = renderer
         metalView.delegate = renderer
         metalView.onPick = { [weak self] node, extend in self?.picked(node, extend: extend) }
+        metalView.onFit = { [weak self] in self?.fit() }
         metalView.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(metalView)
 
@@ -85,8 +86,30 @@ final class ViewerViewController: NSViewController {
         status.isHidden = false
     }
 
+    /// Frames the visible parts as they are displayed now (exploded or not).
     func fit() {
-        renderer?.fitCamera()
+        guard let renderer, let target = fittedCamera(explode: nil) else { return }
+        renderer.camera = target
+        metalView.needsDisplay = true
+    }
+
+    /// The current camera moved to frame the visible parts at `explode` (nil: as displayed).
+    func fittedCamera(explode: Float?) -> Camera? {
+        guard let document, var camera = renderer?.camera else { return nil }
+        let (lo, hi) = document.displayedBounds(offsets: document.offsets(at: explode ?? document.explode))
+        let radius = max(simd_length(hi - lo) / 2, 1e-3)
+        camera.fit(center: (lo + hi) / 2, radius: radius)
+        camera.sceneRadius = max(camera.sceneRadius, radius)
+        return camera
+    }
+
+    var currentCamera: Camera? { renderer?.camera }
+
+    /// Moves the camera part of the way from `from` to `to` (for animations).
+    func moveCamera(from: Camera, to: Camera, progress p: Float) {
+        guard let renderer else { return }
+        renderer.camera.target = from.target + (to.target - from.target) * p
+        renderer.camera.distance = from.distance * pow(to.distance / from.distance, p)
         metalView.needsDisplay = true
     }
 

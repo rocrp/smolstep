@@ -56,15 +56,37 @@ struct ExplodeTests {
         #expect(offsets[1].z > 0 && offsets[2].z < 0)
     }
 
-    @Test func concentricChildMovesAlongItsThinAxis() {
-        // A thin board centered inside a case does not stay put.
+    @Test func caseAroundACenteredBoardOpensAlongItsThinAxis() {
+        // A thin board centered inside a case: the board stays, the case moves until clear of it.
         let nodes = [
             node(nil, part: false, center: .zero, size: [30, 30, 20]),
             node(0, center: .zero, size: [30, 30, 20]),
             node(0, center: .zero, size: [20, 20, 1.6]),
         ]
         let offsets = ExplodeLayout(nodes: nodes, groups: []).offsets(t: 1, axis: .auto, rigid: [])
-        #expect(offsets[2].z > 0 && offsets[2].x == 0 && offsets[2].y == 0)
+        #expect(offsets[2] == .zero)
+        #expect(offsets[1].x == 0 && offsets[1].y == 0 && abs(offsets[1].z) >= 10 + 0.8)
+    }
+
+    @Test func enclosureHalvesClearEverythingInsideThem() {
+        // The real 49-part enclosure after smart grouping: back shell, front shell, boards inside.
+        let (nodes, children) = flatModel()
+        let suggestions = SmartGroup.suggest(nodes: nodes, children: children, roots: [0])
+        let groups = suggestions.map { PartGroup(id: UUID(), name: $0.name, members: $0.members) }
+        let layout = ExplodeLayout(nodes: nodes, groups: groups)
+        let offsets = layout.offsets(t: 1, axis: .auto, rigid: Set(groups.map { .group($0.id) }))
+        func index(_ name: String) -> Int { nodes.firstIndex { $0.name == name }! }
+        func top(_ i: Int) -> Float { nodes[i].boundsMax.z + offsets[i].z }
+        func bottom(_ i: Int) -> Float { nodes[i].boundsMin.z + offsets[i].z }
+        let back = index("Back"), front = index("Front")
+        // The main board stays at the center, visible between the halves.
+        #expect(offsets[index("Board")] == .zero)
+        let inside = ["Board", "USB", "Cell", "Tray", "Coax", "Button"].map(index)
+        #expect(top(back) < inside.map(bottom).min()!)
+        #expect(bottom(front) > inside.filter { nodes[$0].boundsMin.z >= 9.5 || $0 == index("Button") }.map(top).max()!)
+        // Board parts stay on the board; the side board moves away as one piece.
+        #expect(offsets[index("USB")] == offsets[index("Board")])
+        #expect(offsets[index("NAND")] == offsets[index("Stereo")] && offsets[index("Stereo")].x > 5)
     }
 
     @Test func boardComponentsLiftOffTheirSide() {

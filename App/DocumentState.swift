@@ -122,7 +122,9 @@ final class DocumentState {
 
     // MARK: Derived scene
 
-    var offsets: [SIMD3<Float>] { layout.offsets(t: explode, axis: explodeAxis, rigid: rigid) }
+    var offsets: [SIMD3<Float>] { offsets(at: explode) }
+
+    func offsets(at t: Float) -> [SIMD3<Float>] { layout.offsets(t: t, axis: explodeAxis, rigid: rigid) }
 
     /// Model nodes a tree key stands for (groups expand to their members).
     func nodes(for key: ExplodeKey) -> [Int] {

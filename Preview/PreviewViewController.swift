@@ -30,6 +30,10 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
         guard let renderer = Renderer(view: metalView) else { return }
         metalView.renderer = renderer
         metalView.delegate = renderer
+        metalView.onFit = { [weak renderer, weak metalView] in
+            renderer?.camera.fit(center: model.center, radius: model.radius)
+            metalView?.needsDisplay = true
+        }
         renderer.load(model)
         view.addSubview(metalView)
         self.renderer = renderer

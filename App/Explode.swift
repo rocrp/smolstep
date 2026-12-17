@@ -158,30 +158,87 @@ struct ExplodeLayout {
             rootSize = hi - lo
         }
         var stack: [(item: Int, offset: SIMD3<Float>)] = []
-        for r in roots {
-            let own = roots.count > 1
-                ? direction(of: items[r], parentCenter: rootCenter, parentSize: rootSize, axis: axis) * (t * Self.spread)
-                : .zero
-            stack.append((r, own))
-        }
+        let rootOffsets = roots.count > 1
+            ? spread(roots, parentCenter: rootCenter, parentSize: rootSize, axis: axis)
+            : [.zero]
+        for (r, own) in zip(roots, rootOffsets) { stack.append((r, own * t)) }
         while let (index, offset) = stack.popLast() {
             let item = items[index]
             for node in item.modelNodes { result[node] = offset }
-            let locked = rigid.contains(item.key)
-            for child in item.children {
-                let own: SIMD3<Float>
-                if locked {
-                    own = .zero
-                } else if axis == .auto, let board = item.board {
-                    own = boardDirection(of: items[child], child: child, board: board) * (t * Self.spread)
-                } else {
-                    own = direction(of: items[child], parentCenter: item.center, parentSize: item.size, axis: axis)
-                        * (t * Self.spread)
-                }
-                stack.append((child, offset + own))
+            guard !item.children.isEmpty, !rigid.contains(item.key) else {
+                for child in item.children { stack.append((child, offset)) }
+                continue
             }
+            let own: [SIMD3<Float>]
+            if axis == .auto, let board = item.board {
+                own = item.children.map { boardDirection(of: items[$0], child: $0, board: board) * Self.spread }
+            } else {
+                own = spread(item.children, parentCenter: item.center, parentSize: item.size, axis: axis)
+            }
+            for (child, o) in zip(item.children, own) { stack.append((child, offset + o * t)) }
         }
         return result
+    }
+
+    /// Offsets of siblings at t = 1.
+    ///
+    /// Each sibling moves away from the parent's center in proportion to its distance from it.
+    /// Siblings at the center (the core: a board, a frame) stay put while others move, and a
+    /// sibling that encloses others (a case half, a shell) moves on until it clears them, so a
+    /// box opens up around what is inside instead of sliding a little.
+    private func spread(_ children: [Int], parentCenter: SIMD3<Float>, parentSize: SIMD3<Float>,
+                        axis: ExplodeAxis) -> [SIMD3<Float>] {
+        let parentDiagonal = simd_length(parentSize)
+        let tolerance = Self.concentricTolerance * parentDiagonal
+        func project(_ v: SIMD3<Float>) -> SIMD3<Float> { axis.vector.map { $0 * simd_dot(v, $0) } ?? v }
+        let raw = children.map { project(items[$0].center - parentCenter) }
+        let isCore = raw.map { simd_length($0) < tolerance }
+        var own = raw.map { $0 * Self.spread }
+        let lo = children.map { items[$0].center - items[$0].size / 2 }
+        let hi = children.map { items[$0].center + items[$0].size / 2 }
+
+        // What each single part encloses (a case half, a shell): siblings at least 80% inside its
+        // box, and smaller. Assemblies and groups are not shells, whatever their boxes overlap.
+        func inside(_ j: Int, _ i: Int) -> Bool {
+            var fraction: Float = 1
+            for a in 0..<3 {
+                let length = hi[j][a] - lo[j][a]
+                let overlap = min(hi[j][a], hi[i][a]) - max(lo[j][a], lo[i][a])
+                fraction *= length <= 1e-6 ? (lo[j][a] >= lo[i][a] && hi[j][a] <= hi[i][a] ? 1 : 0)
+                    : max(0, overlap) / length
+            }
+            return fraction >= 0.8
+        }
+        func volume(_ i: Int) -> Float { let s = hi[i] - lo[i]; return s.x * s.y * s.z }
+        let contents: [[Int]] = children.indices.map { i in
+            guard items[children[i]].children.isEmpty, !items[children[i]].modelNodes.isEmpty else { return [] }
+            return children.indices.filter { j in j != i && volume(j) < volume(i) && inside(j, i) }
+        }
+        let others = children.indices.filter { !isCore[$0] }
+        // The core stays when something else moves.
+        if !others.isEmpty { for i in children.indices where isCore[i] && contents[i].isEmpty { own[i] = .zero } }
+        // Enclosing siblings, inner first, move along their direction until clear of their contents.
+        let gap = 0.05 * parentDiagonal
+        for i in children.indices.sorted(by: { volume($0) < volume($1) }) where !contents[i].isEmpty {
+            // A shell opens along the axis it is most off-center on; a centered one away from the
+            // rest, or along its thinnest axis.
+            let away = project(-others.reduce(SIMD3<Float>.zero) { $0 + simd_normalize(raw[$1]) })
+            let hint = simd_length(raw[i]) > 1e-3 * parentDiagonal ? raw[i] : away
+            let u = simd_length(hint) > 1e-6 ? Self.dominantAxis(hint)
+                : (axis.vector ?? Self.thinnestAxis(items[children[i]].size))
+            let reach = contents[i].map { j in max(simd_dot(lo[j] + own[j], u), simd_dot(hi[j] + own[j], u)) }.max()!
+            let near = min(simd_dot(lo[i], u), simd_dot(hi[i], u))
+            let needed = reach - near + gap
+            own[i] = u * max(simd_dot(own[i], u), needed)
+        }
+        // Nothing moved (all siblings concentric, none enclosing): push along the thin axes.
+        if own.allSatisfy({ $0 == .zero }) {
+            own = children.indices.map { i in
+                direction(of: items[children[i]], parentCenter: parentCenter, parentSize: parentSize, axis: axis)
+                    * Self.spread
+            }
+        }
+        return own
     }
 
     private func direction(of item: Item, parentCenter: SIMD3<Float>, parentSize: SIMD3<Float>,
@@ -204,6 +261,15 @@ struct ExplodeLayout {
         let height = simd_dot(item.center - board.center, board.normal)
         let side: Float = height < 0 ? -1 : 1
         return board.normal * side * (board.lift + abs(height))
+    }
+
+    /// The signed coordinate axis closest to `v`.
+    static func dominantAxis(_ v: SIMD3<Float>) -> SIMD3<Float> {
+        let a = abs(v)
+        let i = a.x >= a.y && a.x >= a.z ? 0 : (a.y >= a.z ? 1 : 2)
+        var axis = SIMD3<Float>(repeating: 0)
+        axis[i] = v[i] < 0 ? -1 : 1
+        return axis
     }
 
     static func thinnestAxis(_ size: SIMD3<Float>) -> SIMD3<Float> {
