@@ -24,22 +24,56 @@ enum ImportClient {
     /// Loads the model and returns it with the file's content key (used for saved state).
     static func load(_ fileURL: URL) async throws -> (MeshModel, String) {
         let key = try await Task.detached(priority: .userInitiated) { try contentKey(of: fileURL) }.value
-        let blobURL = try cacheDirectory().appending(path: "\(key).smolblob")
-        if FileManager.default.fileExists(atPath: blobURL.path) {
-            if let model = try? MeshModel(contentsOf: blobURL) {
+        let name = "\(key).smolblob"
+        for dir in readDirectories() {
+            let url = dir.appending(path: name)
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            if let model = try? MeshModel(contentsOf: url) {
                 log.info("cache hit \(fileURL.lastPathComponent, privacy: .public)")
                 return (model, key)
             }
-            try? FileManager.default.removeItem(at: blobURL)
+            try? FileManager.default.removeItem(at: url)
         }
+        let blobURL = try writeDirectory().appending(path: name)
         let started = ContinuousClock.now
         try await importBlob(from: fileURL, to: blobURL)
         log.info("imported \(fileURL.lastPathComponent, privacy: .public) in \(ContinuousClock.now - started)")
         return (try MeshModel(contentsOf: blobURL), key)
     }
 
-    static func cacheDirectory() throws -> URL {
-        let dir = URL.cachesDirectory.appending(path: "Blobs", directoryHint: .isDirectory)
+    #if QUICKLOOK
+    private static let serviceName = "dev.rocry.smolstep.preview.importer"
+    #else
+    private static let serviceName = "dev.rocry.smolstep.importer"
+    #endif
+    /// Shared by the app and the Quick Look extension.
+    static let appGroup = "C9FPMJGKC4.dev.rocry.smolstep"
+
+    /// The app writes the shared cache in the app group container. The Quick Look extension
+    /// may only read it, so it keeps its own imports in its own container.
+    private static var sharedDirectory: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
+            .appending(path: "Library/Caches/Blobs", directoryHint: .isDirectory)
+    }
+
+    private static var localDirectory: URL {
+        URL.cachesDirectory.appending(path: "Blobs", directoryHint: .isDirectory)
+    }
+
+    private static func readDirectories() -> [URL] {
+        #if QUICKLOOK
+        [sharedDirectory, localDirectory].compactMap { $0 }
+        #else
+        [sharedDirectory].compactMap { $0 }
+        #endif
+    }
+
+    private static func writeDirectory() throws -> URL {
+        #if QUICKLOOK
+        let dir = localDirectory
+        #else
+        guard let dir = sharedDirectory else { throw CocoaError(.fileNoSuchFile) }
+        #endif
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -61,7 +95,9 @@ enum ImportClient {
         for attempt in 1...2 {
             let input = try FileHandle(forReadingFrom: fileURL)
             defer { try? input.close() }
-            FileManager.default.createFile(atPath: tempURL.path, contents: nil)
+            guard FileManager.default.createFile(atPath: tempURL.path, contents: nil) else {
+                throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: tempURL.path])
+            }
             let output = try FileHandle(forUpdating: tempURL)
             defer { try? output.close() }
             do {
@@ -78,7 +114,7 @@ enum ImportClient {
 
     private static func request(input: Int32, output: Int32) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            nonisolated(unsafe) let connection = xpc_connection_create("dev.rocry.smolstep.importer", nil)
+            nonisolated(unsafe) let connection = xpc_connection_create(serviceName, nil)
             xpc_connection_set_event_handler(connection) { _ in }
             xpc_connection_resume(connection)
             let message = xpc_dictionary_create(nil, nil, 0)

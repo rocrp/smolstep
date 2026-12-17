@@ -29,10 +29,18 @@ targets:
       - path: App
         excludes: ["*.entitlements", "Info.plist"]
     dependencies:
+      - target: SmolStepCore
+        embed: true
       - target: SmolStepImporter
         embed: true
+      - target: SmolStepPreview
+        embed: true
     entitlements:
-      path: App/SmolStep.entitlements
+      path: App/SmolStep.entitlements  # generated from these properties
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
+        com.apple.security.application-groups: [C9FPMJGKC4.dev.rocry.smolstep]
     info:
       path: App/Info.plist
       properties:
@@ -74,15 +82,47 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SmolStep.app/Contents/MacOS/SmolStep"
         BUNDLE_LOADER: "$(TEST_HOST)"
+  SmolStepCore:
+    # The importer: OpenCascade statically linked into one dylib that both XPC services load
+    # from the app's Frameworks folder. Exports only smol_import, so dead stripping applies.
+    type: framework
+    platform: macOS
+    sources:
+      - path: Core/src
+      - path: Core/include
+        buildPhase: headers
+        headerVisibility: public
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rocry.smolstep.core
+        PRODUCT_NAME: SmolStepCore
+        GENERATE_INFOPLIST_FILE: YES
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        GCC_OPTIMIZATION_LEVEL: s
+        OTHER_CPLUSPLUSFLAGS: ["$(inherited)", "-ffunction-sections", "-fdata-sections", "-Wno-deprecated-declarations"]
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/include"]
+        SYSTEM_HEADER_SEARCH_PATHS: ["$(SRCROOT)/.build/occt/8.0.2/include/opencascade"]
+        LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/.build/occt/8.0.2/lib"]
+        EXPORTED_SYMBOLS_FILE: Core/exports.txt
+        OTHER_LDFLAGS: ["-lTKDESTEP", "-lTKXCAF", "-lTKMesh", "-lTKVCAF", "-lTKV3d", "-lTKService", "-lTKHLR",
+                        "-lTKCAF", "-lTKLCAF", "-lTKCDF", "-lTKBO", "-lTKPrim", "-lTKXSBase", "-lTKDE",
+                        "-lTKShHealing", "-lTKTopAlgo", "-lTKGeomAlgo", "-lTKGeomBase", "-lTKBRep",
+                        "-lTKG3d", "-lTKG2d", "-lTKMath", "-lTKernel", "-framework", "AppKit", "-framework", "IOKit"]
+        DEFINES_MODULE: NO
+        SKIP_INSTALL: YES
   SmolStepImporter:
     type: xpc-service
     platform: macOS
     sources:
       - path: Importer
         excludes: ["*.entitlements", "Info.plist"]
-      - path: Core/src
+    dependencies:
+      - target: SmolStepCore
+        embed: false
     entitlements:
-      path: Importer/Importer.entitlements
+      path: Importer/Importer.entitlements  # generated from these properties
+      properties:
+        com.apple.security.app-sandbox: true
     info:
       path: Importer/Info.plist
       properties:
@@ -95,14 +135,70 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.rocry.smolstep.importer
         PRODUCT_NAME: dev.rocry.smolstep.importer
-        CLANG_CXX_LANGUAGE_STANDARD: c++17
-        GCC_OPTIMIZATION_LEVEL: s
-        OTHER_CPLUSPLUSFLAGS: ["$(inherited)", "-ffunction-sections", "-fdata-sections", "-Wno-deprecated-declarations"]
+        LD_RUNPATH_SEARCH_PATHS: ["@loader_path/../../../../Frameworks"]
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/include"]
-        SYSTEM_HEADER_SEARCH_PATHS: ["$(SRCROOT)/.build/occt/8.0.2/include/opencascade"]
-        LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/.build/occt/8.0.2/lib"]
-        OTHER_LDFLAGS: ["-lTKDESTEP", "-lTKXCAF", "-lTKMesh", "-lTKVCAF", "-lTKV3d", "-lTKService", "-lTKHLR",
-                        "-lTKCAF", "-lTKLCAF", "-lTKCDF", "-lTKBO", "-lTKPrim", "-lTKXSBase", "-lTKDE",
-                        "-lTKShHealing", "-lTKTopAlgo", "-lTKGeomAlgo", "-lTKGeomBase", "-lTKBRep",
-                        "-lTKG3d", "-lTKG2d", "-lTKMath", "-lTKernel", "-framework", "AppKit", "-framework", "IOKit"]
-        STRIP_INSTALLED_PRODUCT: YES
+  SmolStepPreviewImporter:
+    # Same service for the Quick Look extension: an extension cannot reach the app's services.
+    type: xpc-service
+    platform: macOS
+    sources:
+      - path: Importer
+        excludes: ["*.entitlements", "Info.plist"]
+    dependencies:
+      - target: SmolStepCore
+        embed: false
+    entitlements:
+      path: Importer/Importer.entitlements  # generated from these properties
+      properties:
+        com.apple.security.app-sandbox: true
+    info:
+      path: Preview/Importer-Info.plist
+      properties:
+        CFBundleDisplayName: SmolStep Preview Importer
+        XPCService:
+          ServiceType: Application
+          EnvironmentVariables:
+            MallocLargeCache: "0"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rocry.smolstep.preview.importer
+        PRODUCT_NAME: dev.rocry.smolstep.preview.importer
+        LD_RUNPATH_SEARCH_PATHS: ["@loader_path/../../../../../../../Frameworks"]
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/include"]
+  SmolStepPreview:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Preview
+        excludes: ["*.entitlements", "*.plist"]
+      - App/MeshModel.swift
+      - App/Renderer.swift
+      - App/Camera.swift
+      - App/Shaders.metal
+      - App/ImportClient.swift
+      - App/ViewerMTKView.swift
+    dependencies:
+      - target: SmolStepPreviewImporter
+        embed: true
+    entitlements:
+      path: Preview/Preview.entitlements  # generated from these properties
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
+        com.apple.security.application-groups: [C9FPMJGKC4.dev.rocry.smolstep]
+    info:
+      path: Preview/Info.plist
+      properties:
+        CFBundleDisplayName: SmolStep Preview
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.quicklook.preview
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PreviewViewController
+          NSExtensionAttributes:
+            QLSupportedContentTypes: [org.iso.step, com.shapr3d.step]
+            QLSupportsSearchableItems: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rocry.smolstep.preview
+        SWIFT_OBJC_BRIDGING_HEADER: App/SmolStep-Bridging-Header.h
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/include"]
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: ["$(inherited)", "QUICKLOOK"]
