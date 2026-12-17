@@ -7,7 +7,7 @@ Settled with the owner on 2026-12-17 (grilling round 1).
 3. Ship Quick Look (spacebar preview) in v1 alongside the app.
 4. Budgets: DMG <= 15 MB, app <= 30 MB, idle RAM <= 80 MB, typical file (~100 parts, ~500k triangles) <= 250 MB, ~0 CPU when idle. Exceeding them is a bug.
 5. Explode: hierarchy-aware by default. Slider t in [0,1] moves all levels at once; children explode about their parent sub-assembly's center. Flat files fall back to radial-from-center. Optional axis-constrained mode. Per-level sequential mode later.
-6. macOS 15+, Apple Silicon only, Swift + SwiftUI + Metal.
+6. macOS 15+, Apple Silicon only, Swift + AppKit + Metal. No SwiftUI (owner, 2026-12-17).
 7. v1 features: part tree (search, hide, isolate); section plane like MacStep (axis X/Y/Z, position slider with mm readout and range, flip direction); per-part and total bounding-box dimensions in mm; X-ray; drag-and-drop open. Later: measure, per-part STL/3MF export, BOM export, explode GIF.
 8. MIT for own code; OCCT statically linked with public source; notarized DMG on GitHub releases, Homebrew later.
 

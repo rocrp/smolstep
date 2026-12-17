@@ -73,6 +73,15 @@ final class MeshModel: Sendable {
         boundsMax = SIMD3(header.boundsMax.0, header.boundsMax.1, header.boundsMax.2)
     }
 
+    /// Node-to-world transforms (assembled, without explode).
+    func worldTransforms() -> [simd_float4x4] {
+        var result = Array(repeating: matrix_identity_float4x4, count: nodes.count)
+        for (i, node) in nodes.enumerated() {
+            result[i] = (node.parent.map { result[$0] } ?? matrix_identity_float4x4) * node.localTransform
+        }
+        return result
+    }
+
     var roots: [Int] { nodes.indices.filter { nodes[$0].parent == nil } }
     var center: SIMD3<Float> { (boundsMin + boundsMax) / 2 }
     var radius: Float { max(simd_length(boundsMax - boundsMin) / 2, 1e-3) }

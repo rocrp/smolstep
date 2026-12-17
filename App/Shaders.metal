@@ -14,18 +14,26 @@ struct FrameUniforms {
     float4 lightDirection;  // world space, towards the light
     float4 defaultColor;
     float4 edgeColor;
+    float4 sectionPlane;    // keep points where dot(xyz, p) + w >= 0; xyz = 0 disables
+    float4 sectionColor;
 };
 
 struct NodeUniforms {
     float4x4 model;
-    float4 tint;  // rgb, a = mix amount
+    float4 tint;   // rgb, a = mix amount
+    float alpha;   // < 1 for X-ray
 };
 
 struct MeshOut {
     float4 position [[position]];
+    float3 world;
     float3 normal;
     float4 color;
 };
+
+static bool clipped(constant FrameUniforms& frame, float3 world) {
+    return any(frame.sectionPlane.xyz != 0) && dot(frame.sectionPlane.xyz, world) + frame.sectionPlane.w < 0;
+}
 
 vertex MeshOut meshVertex(uint vid [[vertex_id]],
                           const device VertexIn* vertices [[buffer(0)]],
@@ -33,23 +41,31 @@ vertex MeshOut meshVertex(uint vid [[vertex_id]],
                           constant NodeUniforms& node [[buffer(2)]]) {
     VertexIn v = vertices[vid];
     MeshOut out;
-    out.position = frame.viewProjection * node.model * float4(float3(v.position), 1.0);
+    float4 world = node.model * float4(float3(v.position), 1.0);
+    out.position = frame.viewProjection * world;
+    out.world = world.xyz;
     out.normal = (node.model * float4(float3(v.normal), 0.0)).xyz;  // placements are rigid
     float4 color = v.color.a > 0 ? float4(v.color) / 255.0 : frame.defaultColor;
     color.rgb = mix(color.rgb, node.tint.rgb, node.tint.a);
+    color.a = node.alpha;
     out.color = color;
     return out;
 }
 
-fragment float4 meshFragment(MeshOut in [[stage_in]], constant FrameUniforms& frame [[buffer(1)]]) {
+fragment float4 meshFragment(MeshOut in [[stage_in]], bool front [[front_facing]],
+                             constant FrameUniforms& frame [[buffer(1)]]) {
+    if (clipped(frame, in.world)) discard_fragment();
+    // Inside of a cut solid: flat section color.
+    if (!front && any(frame.sectionPlane.xyz != 0)) return float4(frame.sectionColor.rgb, in.color.a);
     float3 n = normalize(in.normal);
     // Two-sided headlight: STEP faces are not always consistently oriented.
     float diffuse = abs(dot(n, frame.lightDirection.xyz));
-    return float4(in.color.rgb * (0.38 + 0.62 * diffuse), 1.0);
+    return float4(in.color.rgb * (0.38 + 0.62 * diffuse), in.color.a);
 }
 
 struct EdgeOut {
     float4 position [[position]];
+    float3 world;
 };
 
 vertex EdgeOut edgeVertex(uint vid [[vertex_id]],
@@ -57,10 +73,14 @@ vertex EdgeOut edgeVertex(uint vid [[vertex_id]],
                           constant FrameUniforms& frame [[buffer(1)]],
                           constant NodeUniforms& node [[buffer(2)]]) {
     EdgeOut out;
-    out.position = frame.viewProjection * node.model * float4(float3(points[vid]), 1.0);
+    float4 world = node.model * float4(float3(points[vid]), 1.0);
+    out.position = frame.viewProjection * world;
+    out.world = world.xyz;
     return out;
 }
 
-fragment float4 edgeFragment(constant FrameUniforms& frame [[buffer(1)]]) {
-    return frame.edgeColor;
+fragment float4 edgeFragment(EdgeOut in [[stage_in]], constant FrameUniforms& frame [[buffer(1)]],
+                             constant NodeUniforms& node [[buffer(2)]]) {
+    if (clipped(frame, in.world)) discard_fragment();
+    return float4(frame.edgeColor.rgb, frame.edgeColor.a * node.alpha);
 }

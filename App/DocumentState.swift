@@ -1,30 +1,49 @@
 import Foundation
-import Observation
 import simd
 
 /// One row of the part tree: a model node or a user group.
-struct TreeItem: Identifiable, Hashable {
+final class TreeItem {
     let id: ExplodeKey
     let name: String
     let kind: Kind
-    let children: [TreeItem]?
+    let children: [TreeItem]
 
     enum Kind { case assembly, part, group }
+
+    init(id: ExplodeKey, name: String, kind: Kind, children: [TreeItem]) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.children = children
+    }
 }
 
-/// View state of one open STEP file.
+struct SectionSettings: Equatable {
+    var enabled = false
+    var axis = 2            // 0 x, 1 y, 2 z
+    var position: Float = 0.5  // fraction of the displayed extent along the axis
+    var flipped = false
+}
+
+/// View state of one open STEP file. Views register for changes with `observe`.
 @MainActor
-@Observable
 final class DocumentState {
+    enum Change { case tree, scene, selection }
+
     let model: MeshModel
     private(set) var tree: [TreeItem] = []
     private(set) var groups: [PartGroup] = []
-    var rigid: Set<ExplodeKey> = []
-    var selection: Set<ExplodeKey> = []
-    var explode: Float = 0
-    var explodeAxis = ExplodeAxis.auto
-    var showEdges = true
+    private(set) var rigid: Set<ExplodeKey> = []
+    private(set) var hidden: Set<ExplodeKey> = []
+    var selection: Set<ExplodeKey> = [] { didSet { if selection != oldValue { notify(.selection) } } }
+    var explode: Float = 0 { didSet { if explode != oldValue { notify(.scene) } } }
+    var explodeAxis = ExplodeAxis.auto { didSet { if explodeAxis != oldValue { notify(.scene) } } }
+    var showEdges = true { didSet { notify(.scene) } }
+    var xray = false { didSet { notify(.scene) } }
+    var section = SectionSettings() { didSet { if section != oldValue { notify(.scene) } } }
+
     private var layout: ExplodeLayout
+    private var observers: [(Change) -> Void] = []
 
     init(model: MeshModel) {
         self.model = model
@@ -36,25 +55,87 @@ final class DocumentState {
         // Screenshot hook: `open SmolStep.app --args -debugExplode 0.6 -debugExplodeAxis z`
         explode = UserDefaults.standard.float(forKey: "debugExplode")
         explodeAxis = ExplodeAxis(rawValue: UserDefaults.standard.string(forKey: "debugExplodeAxis") ?? "") ?? .auto
+        xray = UserDefaults.standard.bool(forKey: "debugXray")
+        if UserDefaults.standard.object(forKey: "debugSection") != nil {
+            section = SectionSettings(enabled: true, axis: UserDefaults.standard.integer(forKey: "debugSectionAxis"),
+                                      position: UserDefaults.standard.float(forKey: "debugSection"),
+                                      flipped: UserDefaults.standard.bool(forKey: "debugSectionFlip"))
+        }
         #endif
     }
 
+    func observe(_ observer: @escaping (Change) -> Void) { observers.append(observer) }
+
+    private func notify(_ change: Change) { for observer in observers { observer(change) } }
+
+    // MARK: Derived scene
+
     var offsets: [SIMD3<Float>] { layout.offsets(t: explode, axis: explodeAxis, rigid: rigid) }
 
-    /// Model nodes covered by the selection (groups expand to their members).
-    var selectedNodes: Set<Int> {
-        var nodes = Set<Int>()
-        for key in selection {
-            switch key {
-            case .node(let n): nodes.insert(n)
-            case .group(let id): nodes.formUnion(groups.first { $0.id == id }?.members ?? [])
-            }
+    /// Model nodes a tree key stands for (groups expand to their members).
+    func nodes(for key: ExplodeKey) -> [Int] {
+        switch key {
+        case .node(let n): [n]
+        case .group(let id): groups.first { $0.id == id }?.members ?? []
         }
-        return nodes
     }
 
-    /// World bounds of the selection, or of the whole model.
-    var selectionBounds: (title: String, size: SIMD3<Float>) {
+    /// The innermost group containing `node` or one of its ancestors.
+    func groupKey(containing node: Int) -> ExplodeKey? {
+        var current: Int? = node
+        while let n = current {
+            if let g = groups.first(where: { $0.members.contains(n) }) { return .group(g.id) }
+            current = model.nodes[n].parent
+        }
+        return nil
+    }
+
+    var selectedNodes: Set<Int> { Set(selection.flatMap { nodes(for: $0) }) }
+
+    /// Per-node flags with subtree propagation (nodes are in pre-order, parents first).
+    private func subtreeFlags(_ roots: Set<Int>) -> [Bool] {
+        var flags = Array(repeating: false, count: model.nodes.count)
+        for i in model.nodes.indices {
+            flags[i] = roots.contains(i) || (model.nodes[i].parent.map { flags[$0] } ?? false)
+        }
+        return flags
+    }
+
+    func sceneState(offsets: [SIMD3<Float>]) -> SceneState {
+        let hiddenFlags = subtreeFlags(Set(hidden.flatMap { nodes(for: $0) }))
+        return SceneState(offsets: offsets, hidden: hiddenFlags, highlighted: subtreeFlags(selectedNodes), xray: xray,
+                          showEdges: showEdges, sectionPlane: sectionPlane(offsets: offsets, hidden: hiddenFlags))
+    }
+
+    /// World bounds of visible parts as currently displayed (exploded).
+    func displayedBounds(offsets: [SIMD3<Float>], hidden: [Bool]? = nil) -> (SIMD3<Float>, SIMD3<Float>) {
+        let hidden = hidden ?? subtreeFlags(Set(self.hidden.flatMap { nodes(for: $0) }))
+        var lo = SIMD3<Float>(repeating: .infinity), hi = SIMD3<Float>(repeating: -.infinity)
+        for (i, node) in model.nodes.enumerated() where node.part != nil && !hidden[i] {
+            lo = simd_min(lo, node.boundsMin + offsets[i])
+            hi = simd_max(hi, node.boundsMax + offsets[i])
+        }
+        return lo.x.isFinite ? (lo, hi) : (model.boundsMin, model.boundsMax)
+    }
+
+    /// Section plane position in millimetres and the range it can take.
+    func sectionCoordinate(offsets: [SIMD3<Float>]) -> (value: Float, low: Float, high: Float) {
+        let (lo, hi) = displayedBounds(offsets: offsets)
+        let low = lo[section.axis], high = hi[section.axis]
+        return (low + section.position * (high - low), low, high)
+    }
+
+    private func sectionPlane(offsets: [SIMD3<Float>], hidden: [Bool]) -> SIMD4<Float>? {
+        guard section.enabled else { return nil }
+        let (lo, hi) = displayedBounds(offsets: offsets, hidden: hidden)
+        let at = lo[section.axis] + section.position * (hi[section.axis] - lo[section.axis])
+        var normal = SIMD3<Float>(repeating: 0)
+        normal[section.axis] = section.flipped ? 1 : -1  // default keeps the low side
+        return SIMD4(normal, -normal[section.axis] * at)
+    }
+
+    /// Size of the selection, or of the whole model.
+    var selectionSize: (title: String, size: SIMD3<Float>) {
         let nodes = selectedNodes
         guard !nodes.isEmpty else { return ("Overall", model.boundsMax - model.boundsMin) }
         var lo = SIMD3<Float>(repeating: .infinity), hi = SIMD3<Float>(repeating: -.infinity)
@@ -62,13 +143,52 @@ final class DocumentState {
             lo = simd_min(lo, model.nodes[n].boundsMin)
             hi = simd_max(hi, model.nodes[n].boundsMax)
         }
-        let title = nodes.count == 1 ? displayName(nodes.first!) : "\(nodes.count) items"
+        let title = selection.count == 1 ? name(of: selection.first!) : "\(selection.count) items"
         return (title, hi - lo)
     }
 
-    func displayName(_ node: Int) -> String {
-        let n = model.nodes[node]
-        return n.name.isEmpty ? (n.part == nil ? "Assembly" : "Part") : n.name
+    func name(of key: ExplodeKey) -> String {
+        switch key {
+        case .node(let n):
+            let node = model.nodes[n]
+            return node.name.isEmpty ? (node.part == nil ? "Assembly" : "Part") : node.name
+        case .group(let id):
+            return groups.first { $0.id == id }?.name ?? "Group"
+        }
+    }
+
+    // MARK: Visibility
+
+    func isHidden(_ key: ExplodeKey) -> Bool { hidden.contains(key) }
+    var hasHiddenParts: Bool { !hidden.isEmpty }
+
+    func setHidden(_ keys: Set<ExplodeKey>, _ hide: Bool) {
+        if hide { hidden.formUnion(keys) } else { hidden.subtract(keys) }
+        notify(.tree)
+        notify(.scene)
+    }
+
+    /// Hides everything except the given keys (and their subtrees and ancestors).
+    func isolate(_ keys: Set<ExplodeKey>) {
+        let keep = Set(keys.flatMap { nodes(for: $0) })
+        var keepWithAncestors = keep
+        for n in keep {
+            var p = model.nodes[n].parent
+            while let q = p { keepWithAncestors.insert(q); p = model.nodes[q].parent }
+        }
+        let keptSubtree = subtreeFlags(keep)
+        hidden = Set(model.nodes.indices.filter { i in
+            !keptSubtree[i] && !keepWithAncestors.contains(i)
+                && (model.nodes[i].parent.map { keepWithAncestors.contains($0) } ?? true)
+        }.map { ExplodeKey.node($0) })
+        notify(.tree)
+        notify(.scene)
+    }
+
+    func showAll() {
+        hidden = []
+        notify(.tree)
+        notify(.scene)
     }
 
     // MARK: Groups and locks
@@ -87,16 +207,17 @@ final class DocumentState {
         let group = PartGroup(id: UUID(), name: "Group \(groups.count + 1)", members: members)
         groups.append(group)
         rigid.insert(.group(group.id))  // new groups are locked
-        selection = [.group(group.id)]
         groupsChanged()
+        selection = [.group(group.id)]
     }
 
     func ungroup(_ id: UUID) {
         guard let group = groups.first(where: { $0.id == id }) else { return }
         groups.removeAll { $0.id == id }
         rigid.remove(.group(id))
-        selection = Set(group.members.map { .node($0) })
+        hidden.remove(.group(id))
         groupsChanged()
+        selection = Set(group.members.map { .node($0) })
     }
 
     func canLock(_ key: ExplodeKey) -> Bool {
@@ -106,14 +227,19 @@ final class DocumentState {
         }
     }
 
+    func isLocked(_ key: ExplodeKey) -> Bool { rigid.contains(key) }
+
     func toggleLock(_ key: ExplodeKey) {
         if rigid.contains(key) { rigid.remove(key) } else { rigid.insert(key) }
-        rebuildTree()
+        notify(.tree)
+        notify(.scene)
     }
 
     private func groupsChanged() {
         layout = ExplodeLayout(model: model, groups: groups)
         rebuildTree()
+        notify(.tree)
+        notify(.scene)
     }
 
     private func rebuildTree() {
@@ -134,9 +260,8 @@ final class DocumentState {
             return result
         }
         func item(for n: Int) -> TreeItem {
-            let kids = items(for: model.children[n])
-            return TreeItem(id: .node(n), name: displayName(n), kind: model.nodes[n].part == nil ? .assembly : .part,
-                            children: kids.isEmpty ? nil : kids)
+            TreeItem(id: .node(n), name: name(of: .node(n)), kind: model.nodes[n].part == nil ? .assembly : .part,
+                     children: items(for: model.children[n]))
         }
         tree = items(for: model.roots)
     }

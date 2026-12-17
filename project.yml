@@ -37,11 +37,13 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: SmolStep
+        NSPrincipalClass: NSApplication
         LSApplicationCategoryType: public.app-category.graphics-design
         NSHumanReadableCopyright: MIT License
         CFBundleDocumentTypes:
           - CFBundleTypeName: STEP Model
             CFBundleTypeRole: Viewer
+            NSDocumentClass: $(PRODUCT_MODULE_NAME).StepDocument
             LSHandlerRank: Alternate
             LSItemContentTypes: [org.iso.step, com.shapr3d.step]
         UTImportedTypeDeclarations:

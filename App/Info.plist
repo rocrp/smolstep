@@ -20,6 +20,8 @@
 				<string>org.iso.step</string>
 				<string>com.shapr3d.step</string>
 			</array>
+			<key>NSDocumentClass</key>
+			<string>$(PRODUCT_MODULE_NAME).StepDocument</string>
 		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
@@ -40,6 +42,8 @@
 	<string>public.app-category.graphics-design</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT License</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>
