@@ -11,7 +11,7 @@
 namespace smol {
 namespace {
 
-enum class Format { step, threeMF };
+enum class Format { step, threeMF, stl };
 
 // The format comes from the content, not the name: the services only get descriptors.
 Format detectFormat(const MappedFile& input) {
@@ -22,7 +22,8 @@ Format detectFormat(const MappedFile& input) {
   if (size >= 3 && std::memcmp(p, "\xEF\xBB\xBF", 3) == 0) i = 3;
   while (i < size && i < 4096 && (p[i] == ' ' || p[i] == '\t' || p[i] == '\r' || p[i] == '\n')) i++;
   if (size - i >= 12 && std::memcmp(p + i, "ISO-10303-21", 12) == 0) return Format::step;
-  throw ImportError{SMOL_IMPORT_READ_FAILED, "not a STEP or 3MF file"};
+  if (isStl(input)) return Format::stl;
+  throw ImportError{SMOL_IMPORT_READ_FAILED, "not a STEP, 3MF or STL file"};
 }
 
 void run(int inFd, int outFd, const SmolImportOptions& options) {
@@ -31,6 +32,7 @@ void run(int inFd, int outFd, const SmolImportOptions& options) {
   switch (detectFormat(input)) {
     case Format::step: importStep(input, options, builder); break;
     case Format::threeMF: import3mf(input, builder); break;
+    case Format::stl: importStl(input, builder); break;
   }
   builder.write(outFd);
 }

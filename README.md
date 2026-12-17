@@ -1,6 +1,6 @@
 # SmolStep
 
-A small, free and open-source viewer for STEP and 3MF files on macOS, built around an explode slider.
+A small, free and open-source viewer for STEP, 3MF and STL files on macOS, built around an explode slider.
 
 ![Exploding an enclosure: the shells open up and the circuit board stays in the middle](docs/demo.gif)
 
@@ -23,8 +23,9 @@ A small, free and open-source viewer for STEP and 3MF files on macOS, built arou
 |---|---|---|
 | STEP (`.step`, `.stp`) | yes | yes |
 | 3MF (`.3mf`), including Bambu Studio and PrusaSlicer projects | yes | yes |
+| STL (`.stl`), binary and ASCII | yes | no: macOS previews STL itself |
 
-3MF files hold triangle meshes, not exact geometry. SmolStep shows one part per object, component or slicer part, with names and colors (filament colors for slicer projects), and draws edges where faces meet at more than 30°. Modifiers, negative volumes and support objects are left out.
+3MF and STL files hold triangle meshes, not exact geometry. SmolStep shows one part per object, component or slicer part, with names and colors (filament colors for slicer projects), and draws edges where faces meet at more than 30°. Modifiers, negative volumes and support objects are left out. STL has no units, so SmolStep reads it in millimetres; each named solid of an ASCII STL is a part.
 
 SmolStep opens these files whichever app claims their type, and never becomes their default app.
 
@@ -64,7 +65,7 @@ Push a tag such as `v0.2.0`. The Release workflow builds, signs with Developer I
 
 ## How it works
 
-- **Importer.** The importer (`Core/`) reads STEP with OpenCascade's XCAF (assembly tree, names, colors and units) and meshes each unique part once. It reads 3MF with its own small ZIP and XML reader. It writes the result as a memory-mappable blob (`Core/include/smolstep/blob.h`).
+- **Importer.** The importer (`Core/`) reads STEP with OpenCascade's XCAF (assembly tree, names, colors and units) and meshes each unique part once. It reads 3MF (with a small ZIP and XML reader) and STL with its own code. It writes the result as a memory-mappable blob (`Core/include/smolstep/blob.h`).
 - **Separate import process.** OpenCascade's peak memory is about 10× the file size, and memory macOS has freed stays charged to the process, so the import runs in a short-lived XPC service that exits afterwards. The app maps the cached blob, so a 47 MB assembly costs it about 100 MB.
 - **Cache.** Blobs are keyed by content hash and live in an app-group cache. The Quick Look extension reads that cache and has its own importer for files the app hasn't opened. It writes those blobs to its own container, because it cannot write to the shared cache.
 - **User interface.** AppKit and Metal (4× MSAA). The window redraws only when something changes.

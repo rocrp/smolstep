@@ -67,6 +67,22 @@ struct MeshImportTests {
         #expect(simd_distance(model.nodes[0].size, [30, 10, 10]) < 0.01)
     }
 
+    @Test func binaryAndAsciiStl() async throws {
+        let cube = try await Self.load("cube.stl")  // binary, though its header starts with "solid"
+        #expect(cube.nodes.count == 1)
+        #expect(simd_distance(cube.nodes[0].size, [10, 20, 30]) < 0.01)
+        #expect(Self.colors(cube, node: 0) == [[0, 0, 0, 0]])
+        #expect(cube.parts[0].edgeVertexCount == 24)
+
+        let two = try await Self.load("two_solids.stl")
+        #expect(two.nodes.map(\.name) == ["Left", "Right"])
+        #expect(simd_distance(two.nodes[1].size, [5, 5, 5]) < 0.01)
+        #expect(two.parts[1].indexCount == 36)  // the quad facet became two triangles
+        let state = DocumentState(model: two)
+        state.explode = 1
+        #expect(state.offsets[0] != state.offsets[1])
+    }
+
     @Test func meshPartsExplodeAndHaveEdges() async throws {
         let model = try await Self.load("plain.3mf")
         let state = DocumentState(model: model)

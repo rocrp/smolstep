@@ -65,6 +65,12 @@ targets:
             NSDocumentClass: $(PRODUCT_MODULE_NAME).StepDocument
             LSHandlerRank: Alternate
             LSItemContentTypes: [dev.rocry.smolstep.3mf, com.bambulab.3mf, com.shapr3d.3d-manufacturing.3mf]
+          # App only: macOS previews STL itself, and makers open STL in a slicer by default.
+          - CFBundleTypeName: STL Mesh
+            CFBundleTypeRole: Viewer
+            NSDocumentClass: $(PRODUCT_MODULE_NAME).StepDocument
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.standard-tesselated-geometry-format]
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: org.iso.step
             UTTypeDescription: STEP Model

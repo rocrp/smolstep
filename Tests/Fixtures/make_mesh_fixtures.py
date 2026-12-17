@@ -48,11 +48,10 @@ def mesh_xml(v, t, triangle_attrs=lambda i: ""):
 
 
 def package(name, files):
-    with zipfile.ZipFile(HERE / name, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", CONTENT_TYPES)
-        z.writestr("_rels/.rels", RELS)
-        for path, text in files.items():
-            z.writestr(path, text)
+    files = {"[Content_Types].xml": CONTENT_TYPES, "_rels/.rels": RELS, **files}
+    with zipfile.ZipFile(HERE / name, "w") as z:
+        for path, text in files.items():  # fixed timestamps, so reruns give the same bytes
+            z.writestr(zipfile.ZipInfo(path, date_time=(1980, 1, 1, 0, 0, 0)), text, zipfile.ZIP_DEFLATED)
 
 
 def plain():
@@ -172,7 +171,31 @@ def prusa():
                           "Metadata/Slic3r_PE.config": ini})
 
 
+def stl():
+    """A binary cube whose header starts with "solid" like many exporters write, and an ASCII
+    file with two named solids, one of them written as a quad facet."""
+    v, t = box(0, 0, 0, 10, 20, 30)
+    header = b"solid binary cube from make_mesh_fixtures".ljust(80, b" ")
+    records = b"".join(struct.pack("<12fH", 0, 0, 0, *v[a], *v[b], *v[c], 0) for a, b, c in t)
+    (HERE / "cube.stl").write_bytes(header + struct.pack("<I", len(t)) + records)
+
+    def solid(name, vertices, triangles):
+        facets = "".join(
+            "  facet normal 0 0 0\n    outer loop\n"
+            + "".join(f"      vertex {x:e} {y:e} {z:e}\n" for x, y, z in (vertices[i] for i in tri))
+            + "    endloop\n  endfacet\n"
+            for tri in triangles)
+        return f"solid {name}\n{facets}endsolid {name}\n"
+
+    lv, lt = box(0, 0, 0, 10, 10, 10)
+    rv, rt = box(20, 0, 0, 25, 5, 5)
+    # The right box's bottom face as one quad instead of two triangles.
+    rt = [(0, 2, 3, 1)] + rt[2:]
+    (HERE / "two_solids.stl").write_text(solid("Left", lv, lt) + solid("Right", rv, rt))
+
+
 if __name__ == "__main__":
+    stl()
     plain()
     bambu()
     prusa()

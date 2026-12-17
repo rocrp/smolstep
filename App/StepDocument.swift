@@ -1,6 +1,6 @@
 import AppKit
 
-/// A model file (STEP, 3MF) opened for viewing. The document does not read the file itself:
+/// A model file (STEP, 3MF, STL) opened for viewing. The document does not read the file itself:
 /// the window imports it through the importer service, so this only keeps the URL.
 final class StepDocument: NSDocument {
     override nonisolated class var autosavesInPlace: Bool { false }
@@ -20,6 +20,7 @@ final class StepDocumentController: NSDocumentController {
     static let typeByExtension = [
         "step": "org.iso.step", "stp": "org.iso.step",
         "3mf": "dev.rocry.smolstep.3mf",
+        "stl": "public.standard-tesselated-geometry-format",
     ]
 
     override func typeForContents(of url: URL) throws -> String {

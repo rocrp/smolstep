@@ -96,6 +96,8 @@ uint32_t packColor(double r, double g, double b, double a);
 // Readers. Each fills the builder or throws ImportError.
 void importStep(const MappedFile& input, const SmolImportOptions& options, BlobBuilder& builder);
 void import3mf(const MappedFile& input, BlobBuilder& builder);
+bool isStl(const MappedFile& input);  // ASCII, or binary whose size matches its triangle count
+void importStl(const MappedFile& input, BlobBuilder& builder);
 
 }  // namespace smol
 

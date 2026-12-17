@@ -5,7 +5,7 @@ set(CMAKE_OSX_ARCHITECTURES arm64)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0)
 find_package(OpenCASCADE CONFIG REQUIRED)
 
-add_library(smolstep_core STATIC src/importer.cpp src/builder.cpp src/xcaf.cpp src/threemf.cpp)
+add_library(smolstep_core STATIC src/importer.cpp src/builder.cpp src/xcaf.cpp src/threemf.cpp src/stl.cpp)
 target_include_directories(smolstep_core PUBLIC include PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_compile_options(smolstep_core PRIVATE -ffunction-sections -fdata-sections -Wall -Wno-deprecated-declarations)
 target_link_libraries(smolstep_core PUBLIC TKDESTEP TKXCAF TKMesh z)
