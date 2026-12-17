@@ -56,8 +56,10 @@ ditto "$app" "$staging/SmolStep.app"
 ln -s /Applications "$staging/Applications"
 hdiutil create -quiet -volname "SmolStep $version" -srcfolder "$staging" -format ULMO "$dmg"
 rm -rf "$staging"
+codesign --sign "Developer ID Application" --timestamp "$dmg"
 
 xcrun notarytool submit "$dmg" --key "$key_path" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait
 xcrun stapler staple "$dmg"
 spctl -a -t open --context context:primary-signature -v "$dmg"
+spctl -a -t exec -v "$app"
 echo "Release ready: $dmg ($(du -h "$dmg" | cut -f1)), version $version build $build"
