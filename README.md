@@ -1,6 +1,6 @@
 # SmolStep
 
-A small, free and open-source STEP (`.step`/`.stp`) viewer for macOS, built around an explode slider.
+A small, free and open-source viewer for STEP and 3MF files on macOS, built around an explode slider.
 
 ![Exploding an enclosure: the shells open up and the circuit board stays in the middle](docs/demo.gif)
 
@@ -14,12 +14,23 @@ A small, free and open-source STEP (`.step`/`.stp`) viewer for macOS, built arou
 - **X-ray.** Makes everything except the selection see-through.
 - **Edges.** Shows each part's edges as lines.
 - **Size.** Bounding-box size in millimetres for the selection or the whole model.
-- **Quick Look.** Press Space in Finder to preview a STEP file.
-- **Remembered settings.** Groups, locks, visibility and view settings are saved per file and survive re-exports of that file. SmolStep never modifies your STEP files.
+- **Quick Look.** Press Space in Finder to preview a STEP or 3MF file.
+- **Remembered settings.** Groups, locks, visibility and view settings are saved per file and survive re-exports of that file. SmolStep never modifies your files.
+
+## Formats
+
+| Format | Open in the app | Quick Look |
+|---|---|---|
+| STEP (`.step`, `.stp`) | yes | yes |
+| 3MF (`.3mf`), including Bambu Studio and PrusaSlicer projects | yes | yes |
+
+3MF files hold triangle meshes, not exact geometry. SmolStep shows one part per object, component or slicer part, with names and colors (filament colors for slicer projects), and draws edges where faces meet at more than 30°. Modifiers, negative volumes and support objects are left out.
+
+SmolStep opens these files whichever app claims their type, and never becomes their default app.
 
 ## Install
 
-macOS 15 or later, Apple Silicon only. The app is about 17 MB, or 5 MB as a compressed disk image.
+macOS 15 or later, Apple Silicon only. The app is about 20 MB, or 7 MB as a compressed disk image.
 
 - **Homebrew:** `brew install --cask rocrp/tap/smolstep`. `brew upgrade` picks up new releases; `brew uninstall --zap smolstep` also removes SmolStep's settings and caches.
 - **Disk image:** the latest signed and notarized DMG is on the [Releases](https://github.com/rocrp/smolstep/releases) page.
@@ -44,7 +55,7 @@ Requires Xcode 27, `just`, `cmake`, `ninja` and `xcodegen` (all from Homebrew).
 just occt    # build the minimal static OpenCascade 8.0.2 into .build/ (about 4 minutes)
 just app     # generate the Xcode project and build the Debug app
 just test    # unit and end-to-end import tests
-just import FILE.step   # run the importer from the command line and print a summary
+just import FILE.step   # run the importer from the command line and print a summary (any supported format)
 ```
 
 ## Release
@@ -53,7 +64,7 @@ Push a tag such as `v0.2.0`. The Release workflow builds, signs with Developer I
 
 ## How it works
 
-- **Importer.** The importer (`Core/`) reads STEP with OpenCascade's XCAF (assembly tree, names, colors and units) and meshes each unique part once. It writes the result as a memory-mappable blob (`Core/include/smolstep/blob.h`).
+- **Importer.** The importer (`Core/`) reads STEP with OpenCascade's XCAF (assembly tree, names, colors and units) and meshes each unique part once. It reads 3MF with its own small ZIP and XML reader. It writes the result as a memory-mappable blob (`Core/include/smolstep/blob.h`).
 - **Separate import process.** OpenCascade's peak memory is about 10× the file size, and memory macOS has freed stays charged to the process, so the import runs in a short-lived XPC service that exits afterwards. The app maps the cached blob, so a 47 MB assembly costs it about 100 MB.
 - **Cache.** Blobs are keyed by content hash and live in an app-group cache. The Quick Look extension reads that cache and has its own importer for files the app hasn't opened. It writes those blobs to its own container, because it cannot write to the shared cache.
 - **User interface.** AppKit and Metal (4× MSAA). The window redraws only when something changes.

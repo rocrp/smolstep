@@ -1,7 +1,7 @@
 import AppKit
 
-/// A STEP file opened for viewing. The document does not read the file itself: the window
-/// imports it through the importer service, so this only keeps the URL.
+/// A model file (STEP, 3MF) opened for viewing. The document does not read the file itself:
+/// the window imports it through the importer service, so this only keeps the URL.
 final class StepDocument: NSDocument {
     override nonisolated class var autosavesInPlace: Bool { false }
 
@@ -14,11 +14,16 @@ final class StepDocument: NSDocument {
     override var isDocumentEdited: Bool { false }
 }
 
-/// Opens any .step/.stp file as a STEP document, whatever type another installed app has
-/// claimed for the extension.
+/// Opens a supported file by its extension, whatever type another installed app has claimed
+/// for that extension (docs/decisions.md 29).
 final class StepDocumentController: NSDocumentController {
+    static let typeByExtension = [
+        "step": "org.iso.step", "stp": "org.iso.step",
+        "3mf": "dev.rocry.smolstep.3mf",
+    ]
+
     override func typeForContents(of url: URL) throws -> String {
-        if ["step", "stp"].contains(url.pathExtension.lowercased()) { return "org.iso.step" }
+        if let type = Self.typeByExtension[url.pathExtension.lowercased()] { return type }
         return try super.typeForContents(of: url)
     }
 }

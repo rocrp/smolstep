@@ -32,7 +32,10 @@ jobs:
         with:
           github-token: ${{ github.token }}
       - name: Importer smoke test
-        run: just import Tests/Fixtures/as1_pe_203.stp "$RUNNER_TEMP/as1.smolblob"
+        run: |
+          for f in Tests/Fixtures/as1_pe_203.stp Tests/Fixtures/*.3mf; do
+            just import "$f" "$RUNNER_TEMP/smoke.smolblob"
+          done
       - name: Build app (ad-hoc signed)
         run: |
           xcodegen generate --quiet

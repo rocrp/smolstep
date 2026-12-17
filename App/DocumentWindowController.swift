@@ -1,6 +1,6 @@
 import AppKit
 
-/// One window per STEP file: part tree | 3D view | inspector.
+/// One window per model file: part tree | 3D view | inspector.
 @MainActor
 final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSMenuItemValidation {
     private let fileURL: URL?
