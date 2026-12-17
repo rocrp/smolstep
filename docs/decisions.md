@@ -1,0 +1,25 @@
+# Decisions
+
+Settled with the owner on 2026-12-17 (grilling round 1).
+
+1. Build our own viewer. Do not fork Mayo or MacStep; study their code.
+2. Parser: OpenCascade (XCAF for tree, instances, names, colors), statically linked behind a small C API so a Rust parser can replace it later.
+3. Ship Quick Look (spacebar preview) in v1 alongside the app.
+4. Budgets: DMG <= 15 MB, app <= 30 MB, idle RAM <= 80 MB, typical file (~100 parts, ~500k triangles) <= 250 MB, ~0 CPU when idle. Exceeding them is a bug.
+5. Explode: hierarchy-aware by default. Slider t in [0,1] moves all levels at once; children explode about their parent sub-assembly's center. Flat files fall back to radial-from-center. Optional axis-constrained mode. Per-level sequential mode later.
+6. macOS 15+, Apple Silicon only, Swift + SwiftUI + Metal.
+7. v1 features: part tree (search, hide, isolate); section plane like MacStep (axis X/Y/Z, position slider with mm readout and range, flip direction); per-part and total bounding-box dimensions in mm; X-ray; drag-and-drop open. Later: measure, per-part STL/3MF export, BOM export, explode GIF.
+8. MIT for own code; OCCT statically linked with public source; notarized DMG on GitHub releases, Homebrew later.
+
+Round 2 (2026-12-17). The owner chose Q1; delegated the rest, which take the recommended answers.
+
+9. Spike first: a CLI that reads, transfers and meshes STEP, measuring read/mesh time, peak RSS and stripped size on `~/Downloads/Assembly.step` (47 MB) and a KiCad board. Use the latest OCCT (8.0.2) directly.
+10. Quick Look v1: preview extension with orbit/zoom only. Finder thumbnails in v1.1. Uncached large files get a fallback: product names scanned from the file text, header info, "Open in SmolStep".
+11. Mesh cache ships with Quick Look: one mmap-able blob (tree, meshes, edges, colors) in the App Group container, keyed by content hash + tessellation params + format version, LRU size cap, clear-cache action. The app loads from it and drops the B-rep. One embedded core framework shared by app and extensions.
+12. Rigid/group: per-instance-path rigid toggle. STEP sub-assemblies not rigid by default. Manual groups only among siblings, rigid by default. PCB detected by geometry (dominant thin plate + many small siblings): nested board rigid by default; board as root explodes along its normal, top side up, bottom side down.
+13. State persistence: keyed by instance name path, indexed by file path/bookmark and content hash; on hash miss re-match by name path, drop the rest. Never write STEP or sidecars. App is sandboxed.
+14. Explode formula: offset = t * k * (c - C_parent), k ~ 1.5, accumulated down the tree, bbox centers. Near-concentric (|c - C| < eps * parent diagonal): move along the part's thinnest bbox axis with a size-proportional floor. One anchor part per level stays still.
+15. Section: clip only, flat back-face color, no capping. Plane fixed in world coordinates (cuts what is displayed, exploded or not).
+16. Rendering: B-rep edges extracted at load (part of cache format), shown by default; per-face colors; GPU ID-buffer picking; lengths normalized to mm.
+17. Project: XcodeGen + justfile; OCCT built by a pinned script (tag + checksum, only STEP/XCAF/mesh toolkits, no FreeType/Tk/TBB/visualization), prebuilt lib published as a release asset; GitHub Actions macOS CI; notarization via local just recipe.
+18. Name: SmolStep, repo `smolstep`.
