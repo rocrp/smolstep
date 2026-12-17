@@ -91,7 +91,18 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             viewerController.document = state
             explodeSlider.isEnabled = true
             #if DEBUG
-            if UserDefaults.standard.bool(forKey: "debugPlay") { playExplode(nil) }
+            // Demo recording: `-debugPlay YES [-debugPlayLoop YES] [-debugWindowSize 1280x800]`.
+            if let size = UserDefaults.standard.string(forKey: "debugWindowSize")?.split(separator: "x")
+                .compactMap({ Double($0) }), size.count == 2, let window {
+                window.setFrame(NSRect(x: 80, y: 80, width: size[0], height: size[1]), display: true)
+                viewerController.fit()
+            }
+            if UserDefaults.standard.bool(forKey: "debugPlay") {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(1))
+                    self?.playExplode(nil)
+                }
+            }
             #endif
             explodeSlider.floatValue = state.explode
             state.observe { [weak self] change in
@@ -217,7 +228,17 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         d.explode = a.from + (a.to - a.from) * eased
         if let (from, to) = a.camera { viewerController.moveCamera(from: from, to: to, progress: eased) }
         lastAnimatedValue = d.explode
-        if p >= 1 { stopAnimation() }
+        if p >= 1 {
+            stopAnimation()
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "debugPlayLoop") {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(1.2))
+                    self?.playExplode(nil)
+                }
+            }
+            #endif
+        }
     }
 
     private func stopAnimation() {
