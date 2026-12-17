@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build a minimal static OpenCascade for SmolStep (STEP reader, XCAF, meshing).
-# Output: .build/occt/<version>/{include,lib}. Re-running reuses the existing build tree.
+# Output: .build/occt/<version>/{include,lib}. Skips everything when that install was made by
+# this exact script (stamp file), so CI can restore it from a cache; otherwise re-running
+# reuses the existing build tree.
 set -euo pipefail
 
 OCCT_TAG="V8_0_2"
@@ -13,6 +15,13 @@ src="$work/occt-src-$OCCT_VERSION"
 bld="$work/occt-build-$OCCT_VERSION"
 out="$work/occt/$OCCT_VERSION"
 tarball="$work/occt-$OCCT_VERSION.tar.gz"
+
+stamp="$out/.built-by"
+script_hash="$(shasum -a 256 "$0" | cut -d' ' -f1)"
+if [[ -f "$stamp" && "$(cat "$stamp")" == "$script_hash" ]]; then
+  echo "OCCT $OCCT_VERSION already built at $out"
+  exit 0
+fi
 
 mkdir -p "$work"
 if [[ ! -f "$tarball" ]]; then
@@ -52,3 +61,4 @@ cmake -S "$src" -B "$bld" -G Ninja \
 cmake --build "$bld"
 cmake --install "$bld" >/dev/null
 echo "OCCT $OCCT_VERSION installed to $out"
+echo "$script_hash" > "$stamp"

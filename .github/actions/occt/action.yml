@@ -1,0 +1,52 @@
+name: OpenCascade
+description: >-
+  Provides the static OpenCascade build in .build/occt. Tries the Actions cache, then a
+  prebuilt archive on the `deps` release, and builds it (about 30 minutes) only when both miss.
+  After a build on a push, the archive is uploaded to the `deps` release for later runs.
+inputs:
+  github-token:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Key
+      id: key
+      shell: bash
+      run: echo "key=occt-$(shasum -a 256 scripts/build-occt.sh | cut -c1-16)-$(uname -m)" >> "$GITHUB_OUTPUT"
+    - name: Restore cache
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: .build/occt
+        key: ${{ steps.key.outputs.key }}
+    - name: Download prebuilt archive
+      id: download
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        KEY: ${{ steps.key.outputs.key }}
+      run: |
+        if gh release download deps -p "$KEY.tar.gz" -D "$RUNNER_TEMP" 2>/dev/null; then
+          mkdir -p .build && tar -xzf "$RUNNER_TEMP/$KEY.tar.gz" -C .build
+          echo "found=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "found=false" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Build
+      if: steps.cache.outputs.cache-hit != 'true' && steps.download.outputs.found != 'true'
+      shell: bash
+      run: scripts/build-occt.sh
+    - name: Upload prebuilt archive
+      if: >-
+        steps.cache.outputs.cache-hit != 'true' && steps.download.outputs.found != 'true'
+        && github.event_name == 'push'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        KEY: ${{ steps.key.outputs.key }}
+      run: |
+        tar -czf "$RUNNER_TEMP/$KEY.tar.gz" -C .build occt
+        gh release view deps >/dev/null 2>&1 || gh release create deps --prerelease --title "Build dependencies" \
+          --notes "Prebuilt static OpenCascade for CI, made by scripts/build-occt.sh. Not a SmolStep release."
+        gh release upload deps "$RUNNER_TEMP/$KEY.tar.gz" --clobber

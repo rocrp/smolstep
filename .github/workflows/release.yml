@@ -22,11 +22,10 @@ jobs:
           xcodebuild -version
       - name: Install tools
         run: brew install just xcodegen ninja
-      - name: Cache OpenCascade
-        uses: actions/cache@v4
+      - name: OpenCascade
+        uses: ./.github/actions/occt
         with:
-          path: .build/occt
-          key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh') }}
+          github-token: ${{ github.token }}
       - name: Import the Developer ID identity into a temporary keychain
         env:
           P12: ${{ secrets.DEVELOPER_ID_P12 }}

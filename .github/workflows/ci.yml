@@ -2,7 +2,16 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+
+permissions:
+  contents: write  # uploads the prebuilt OpenCascade to the deps release
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -17,13 +26,10 @@ jobs:
           xcodebuild -version
       - name: Install tools
         run: brew install just xcodegen ninja
-      - name: Cache OpenCascade
-        uses: actions/cache@v4
+      - name: OpenCascade
+        uses: ./.github/actions/occt
         with:
-          path: .build/occt
-          key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh') }}
-      - name: Build OpenCascade
-        run: just occt
+          github-token: ${{ github.token }}
       - name: Importer smoke test
         run: just import Tests/Fixtures/as1_pe_203.stp "$RUNNER_TEMP/as1.smolblob"
       - name: Build app (ad-hoc signed)
