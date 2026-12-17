@@ -132,6 +132,11 @@ int main(int argc, char** argv) {
       reader.SetNameMode(true);
       reader.SetLayerMode(false);
       reader.SetPropsMode(false);
+      reader.SetMetaMode(false);
+      reader.SetProductMetaMode(false);
+      reader.SetGDTMode(false);
+      reader.SetMatMode(false);
+      reader.SetViewMode(false);
       if (reader.ReadFile(path) != IFSelect_RetDone) {
         std::fprintf(stderr, "error: cannot read %s\n", path);
         return 1;

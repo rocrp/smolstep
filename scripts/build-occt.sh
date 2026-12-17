@@ -31,8 +31,8 @@ cmake -S "$src" -B "$bld" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
-  -DCMAKE_C_FLAGS="-Os -ffunction-sections -fdata-sections" \
-  -DCMAKE_CXX_FLAGS="-Os -ffunction-sections -fdata-sections" \
+  -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" -DCMAKE_C_FLAGS_RELEASE="-Os -DNDEBUG" \
+  -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections" -DCMAKE_CXX_FLAGS_RELEASE="-Os -DNDEBUG" \
   -DINSTALL_DIR="$out" \
   -DBUILD_LIBRARY_TYPE=Static \
   -DBUILD_MODULE_FoundationClasses=ON \

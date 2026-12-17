@@ -23,3 +23,8 @@ Round 2 (2026-12-17). The owner chose Q1; delegated the rest, which take the rec
 16. Rendering: B-rep edges extracted at load (part of cache format), shown by default; per-face colors; GPU ID-buffer picking; lengths normalized to mm.
 17. Project: XcodeGen + justfile; OCCT built by a pinned script (tag + checksum, only STEP/XCAF/mesh toolkits, no FreeType/Tk/TBB/visualization), prebuilt lib published as a release asset; GitHub Actions macOS CI; notarization via local just recipe.
 18. Name: SmolStep, repo `smolstep`.
+
+After the spike (2026-12-17, see `spike-2026-12.md`):
+
+19. Import runs in a per-import XPC helper that exits afterwards (`MallocLargeCache=0`), receiving input/output file descriptors from the app. Only the helper links OCCT. The app and Quick Look read cache blobs.
+20. OCCT is built `-Os` without LTO.
