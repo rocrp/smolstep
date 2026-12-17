@@ -1,0 +1,41 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+      - name: Install tools
+        run: brew install just xcodegen ninja
+      - name: Cache OpenCascade
+        uses: actions/cache@v4
+        with:
+          path: .build/occt
+          key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh') }}
+      - name: Build OpenCascade
+        run: just occt
+      - name: Importer smoke test
+        run: just import Tests/Fixtures/as1_pe_203.stp "$RUNNER_TEMP/as1.smolblob"
+      - name: Build app (ad-hoc signed)
+        run: |
+          xcodegen generate --quiet
+          xcodebuild -project SmolStep.xcodeproj -scheme SmolStep -configuration Debug \
+            -derivedDataPath .build/DerivedData CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            build -quiet
+      - name: Explode tests
+        # The import tests need the app group container and the XPC service, which ad-hoc
+        # signing does not provide; run them locally with `just test`.
+        run: |
+          xcodebuild -project SmolStep.xcodeproj -scheme SmolStep -derivedDataPath .build/DerivedData \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            -only-testing:SmolStepTests/ExplodeTests test

@@ -42,3 +42,7 @@ run FILE="": app
 # Run unit tests
 test: occt gen
     xcodebuild -project SmolStep.xcodeproj -scheme SmolStep -derivedDataPath .build/DerivedData -allowProvisioningUpdates test -quiet
+
+# Build a Developer ID signed, notarized and stapled DMG into .build/release
+release:
+    scripts/release.sh
