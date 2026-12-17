@@ -33,6 +33,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     var camera = Camera()
     var selection: Set<Int> = [] { didSet { updateHighlight() } }
     var showEdges = true
+    /// World-space explode displacement per node.
+    var offsets: [SIMD3<Float>] = []
     private var highlighted: [Bool] = []
 
     static let sampleCount = 4
@@ -99,9 +101,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         camera.fit(center: model.center, radius: model.radius)
     }
 
+    /// Fits the model, including the space an explode currently takes (camera.sceneRadius).
     func fitCamera() {
         guard let model else { return }
-        camera.fit(center: model.center, radius: model.radius)
+        camera.fit(center: model.center, radius: max(model.radius, camera.sceneRadius))
     }
 
     private func updateHighlight() {
@@ -110,6 +113,13 @@ final class Renderer: NSObject, MTKViewDelegate {
         for i in model.nodes.indices {
             highlighted[i] = selection.contains(i) || (model.nodes[i].parent.map { highlighted[$0] } ?? false)
         }
+    }
+
+    private func placement(_ node: Int) -> simd_float4x4 {
+        guard node < offsets.count else { return worldTransforms[node] }
+        var m = worldTransforms[node]
+        m.columns.3 += SIMD4(offsets[node], 0)
+        return m
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
@@ -174,7 +184,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             guard let partIndex = node.part else { continue }
             let part = model.parts[partIndex]
             guard part.indexCount > 0 else { continue }
-            var uniforms = NodeUniforms(model: worldTransforms[i], tint: highlighted[i] ? tint : .zero)
+            var uniforms = NodeUniforms(model: placement(i), tint: highlighted[i] ? tint : .zero)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<NodeUniforms>.stride, index: 2)
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: Int(part.indexCount), indexType: .uint32,
                                           indexBuffer: indexBuffer, indexBufferOffset: Int(part.indexStart) * 4,
@@ -189,7 +199,7 @@ final class Renderer: NSObject, MTKViewDelegate {
                 guard let partIndex = node.part else { continue }
                 let part = model.parts[partIndex]
                 guard part.edgeVertexCount > 0 else { continue }
-                var uniforms = NodeUniforms(model: worldTransforms[i], tint: .zero)
+                var uniforms = NodeUniforms(model: placement(i), tint: .zero)
                 encoder.setVertexBytes(&uniforms, length: MemoryLayout<NodeUniforms>.stride, index: 2)
                 encoder.drawPrimitives(type: .line, vertexStart: Int(part.edgeVertexStart),
                                        vertexCount: Int(part.edgeVertexCount))

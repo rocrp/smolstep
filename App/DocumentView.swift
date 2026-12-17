@@ -1,33 +1,15 @@
 import SwiftUI
 
-/// One row of the part tree.
-struct TreeItem: Identifiable, Hashable {
-    let id: Int
-    let name: String
-    let isAssembly: Bool
-    let children: [TreeItem]?
-
-    static func build(_ model: MeshModel, _ index: Int) -> TreeItem {
-        let node = model.nodes[index]
-        let kids = model.children[index].map { build(model, $0) }
-        let fallback = node.part == nil ? "Assembly" : "Part"
-        return TreeItem(id: index, name: node.name.isEmpty ? fallback : node.name, isAssembly: node.part == nil,
-                        children: kids.isEmpty ? nil : kids)
-    }
-}
-
 struct DocumentView: View {
     let fileURL: URL?
 
     private enum LoadState {
         case loading
-        case loaded(MeshModel, [TreeItem])
+        case loaded(DocumentState)
         case failed(String)
     }
 
     @State private var state = LoadState.loading
-    @State private var selection: Set<Int> = []
-    @State private var showEdges = true
     @State private var fitRequest = 0
 
     var body: some View {
@@ -39,50 +21,12 @@ struct DocumentView: View {
             case .failed(let message):
                 ContentUnavailableView("Can’t Open File", systemImage: "exclamationmark.triangle",
                                        description: Text(message))
-            case .loaded(let model, let tree):
-                NavigationSplitView {
-                    List(tree, children: \.children, selection: $selection) { item in
-                        Label(item.name, systemImage: item.isAssembly ? "square.stack.3d.up" : "cube")
-                            .lineLimit(1)
-                    }
-                    .navigationSplitViewColumnWidth(min: 180, ideal: 240)
-                } detail: {
-                    ViewerView(model: model, selection: selection, showEdges: showEdges, fitRequest: fitRequest)
-                        .overlay(alignment: .bottomLeading) { sizeLabel(model) }
-                }
+            case .loaded(let document):
+                LoadedView(document: document, fitRequest: $fitRequest)
             }
         }
-        .frame(minWidth: 640, minHeight: 420)
-        .toolbar {
-            ToolbarItemGroup {
-                Toggle(isOn: $showEdges) { Label("Edges", systemImage: "square.dashed") }
-                    .help("Show edges")
-                Button { fitRequest += 1 } label: { Label("Fit", systemImage: "arrow.up.left.and.arrow.down.right") }
-                    .help("Fit model in window (double-click)")
-                    .keyboardShortcut("0", modifiers: .command)
-            }
-        }
+        .frame(minWidth: 720, minHeight: 440)
         .task(id: fileURL) { await load() }
-    }
-
-    private func sizeLabel(_ model: MeshModel) -> some View {
-        let size: SIMD3<Float>
-        let title: String
-        if selection.count == 1, let index = selection.first {
-            size = model.nodes[index].size
-            title = model.nodes[index].name
-        } else {
-            size = model.boundsMax - model.boundsMin
-            title = "Overall"
-        }
-        let text = [size.x, size.y, size.z].map { $0.formatted(.number.precision(.fractionLength(2))) }
-            .joined(separator: " × ")
-        return Text("\(title): \(text) mm")
-            .font(.callout.monospacedDigit())
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(.regularMaterial, in: .rect(cornerRadius: 6))
-            .padding(10)
-            .textSelection(.enabled)
     }
 
     private func load() async {
@@ -91,10 +35,106 @@ struct DocumentView: View {
             return
         }
         do {
-            let model = try await ImportClient.load(fileURL)
-            state = .loaded(model, model.roots.map { TreeItem.build(model, $0) })
+            state = .loaded(DocumentState(model: try await ImportClient.load(fileURL)))
         } catch {
             state = .failed(error.localizedDescription)
         }
+    }
+}
+
+private struct LoadedView: View {
+    @Bindable var document: DocumentState
+    @Binding var fitRequest: Int
+
+    var body: some View {
+        NavigationSplitView {
+            PartTree(document: document)
+                .navigationSplitViewColumnWidth(min: 180, ideal: 240)
+        } detail: {
+            ViewerView(document: document, fitRequest: fitRequest)
+                .overlay(alignment: .bottomLeading) { SizeLabel(document: document) }
+        }
+        .toolbar {
+            ToolbarItem {
+                HStack(spacing: 6) {
+                    Image(systemName: "rectangle.expand.vertical")
+                        .foregroundStyle(.secondary)
+                    Slider(value: $document.explode, in: 0...1)
+                        .frame(width: 160)
+                    Picker("Direction", selection: $document.explodeAxis) {
+                        Text("Auto").tag(ExplodeAxis.auto)
+                        Text("X").tag(ExplodeAxis.x)
+                        Text("Y").tag(ExplodeAxis.y)
+                        Text("Z").tag(ExplodeAxis.z)
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                .help("Explode")
+            }
+            ToolbarItemGroup {
+                Toggle(isOn: $document.showEdges) { Label("Edges", systemImage: "square.dashed") }
+                    .help("Show edges")
+                Button { fitRequest += 1 } label: { Label("Fit", systemImage: "arrow.up.left.and.arrow.down.right") }
+                    .help("Fit model in window (double-click)")
+                    .keyboardShortcut("0", modifiers: .command)
+            }
+        }
+    }
+}
+
+private struct PartTree: View {
+    @Bindable var document: DocumentState
+
+    var body: some View {
+        List(document.tree, children: \.children, selection: $document.selection) { item in
+            HStack(spacing: 4) {
+                Label(item.name, systemImage: icon(item.kind)).lineLimit(1)
+                Spacer(minLength: 0)
+                if document.rigid.contains(item.id) {
+                    Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary)
+                        .help("Moves as one block when exploding")
+                }
+            }
+        }
+        .contextMenu(forSelectionType: ExplodeKey.self) { keys in
+            if document.groupableSelection != nil, keys == document.selection {
+                Button("Group") { document.groupSelection() }
+            }
+            if keys.count == 1, let key = keys.first {
+                if document.canLock(key) {
+                    Button(document.rigid.contains(key) ? "Unlock" : "Lock (Explode as One)") {
+                        document.toggleLock(key)
+                    }
+                }
+                if case .group(let id) = key {
+                    Button("Ungroup") { document.ungroup(id) }
+                }
+            }
+        }
+    }
+
+    private func icon(_ kind: TreeItem.Kind) -> String {
+        switch kind {
+        case .assembly: "square.stack.3d.up"
+        case .part: "cube"
+        case .group: "square.on.square.dashed"
+        }
+    }
+}
+
+private struct SizeLabel: View {
+    let document: DocumentState
+
+    var body: some View {
+        let (title, size) = document.selectionBounds
+        let text = [size.x, size.y, size.z].map { $0.formatted(.number.precision(.fractionLength(2))) }
+            .joined(separator: " × ")
+        Text("\(title): \(text) mm")
+            .font(.callout.monospacedDigit())
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(.regularMaterial, in: .rect(cornerRadius: 6))
+            .padding(10)
+            .textSelection(.enabled)
     }
 }

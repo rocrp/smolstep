@@ -50,9 +50,7 @@ final class ViewerMTKView: MTKView {
 }
 
 struct ViewerView: NSViewRepresentable {
-    let model: MeshModel
-    let selection: Set<Int>
-    let showEdges: Bool
+    let document: DocumentState
     let fitRequest: Int
 
     final class Coordinator {
@@ -73,9 +71,13 @@ struct ViewerView: NSViewRepresentable {
 
     func updateNSView(_ view: ViewerMTKView, context: Context) {
         guard let renderer = context.coordinator.renderer else { return }
-        renderer.load(model)
-        if renderer.selection != selection { renderer.selection = selection }
-        renderer.showEdges = showEdges
+        // Reading these observable properties here makes SwiftUI call updateNSView when they change.
+        renderer.load(document.model)
+        let selected = document.selectedNodes
+        if renderer.selection != selected { renderer.selection = selected }
+        renderer.showEdges = document.showEdges
+        renderer.offsets = document.offsets
+        renderer.camera.sceneRadius = document.model.radius * (1 + 2 * ExplodeLayout.spread * document.explode)
         if context.coordinator.fitRequest != fitRequest {
             context.coordinator.fitRequest = fitRequest
             renderer.fitCamera()

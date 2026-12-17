@@ -14,6 +14,13 @@ settings:
     DEAD_CODE_STRIPPING: YES
     ENABLE_HARDENED_RUNTIME: YES
     SWIFT_VERSION: "6.0"
+schemes:
+  SmolStep:
+    build:
+      targets:
+        SmolStep: all
+    test:
+      targets: [SmolStepTests]
 targets:
   SmolStep:
     type: application
@@ -50,6 +57,19 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: App/SmolStep-Bridging-Header.h
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/include"]
         GENERATE_INFOPLIST_FILE: NO
+  SmolStepTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies:
+      - target: SmolStep
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rocry.smolstep.tests
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/include"]
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SmolStep.app/Contents/MacOS/SmolStep"
+        BUNDLE_LOADER: "$(TEST_HOST)"
   SmolStepImporter:
     type: xpc-service
     platform: macOS

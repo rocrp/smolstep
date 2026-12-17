@@ -38,3 +38,7 @@ app: occt gen
 # Build and launch the app, optionally opening FILE
 run FILE="": app
     open -n .build/DerivedData/Build/Products/Debug/SmolStep.app {{ if FILE != "" { "--args" } else { "" } }}
+
+# Run unit tests
+test: occt gen
+    xcodebuild -project SmolStep.xcodeproj -scheme SmolStep -derivedDataPath .build/DerivedData -allowProvisioningUpdates test -quiet
