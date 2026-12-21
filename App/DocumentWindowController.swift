@@ -363,10 +363,13 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
     }
 
-    private func saveSidecar(for modelURL: URL, savedParamGen: UInt64) throws {
+    private func saveSidecar(for modelURL: URL,
+                             parameters snapshotParams: [UserParameter],
+                             steps snapshotSteps: [FeatureStep],
+                             savedParamGen: UInt64) throws {
         guard let d = document_ else { return }
         for url in SavedState.historyURLs(forPath: modelURL, contentKey: contentKey) {
-            try d.featureHistory.saveJSON(to: url, parameters: parameters.parameters)
+            try d.featureHistory.saveJSON(to: url, parameters: snapshotParams, steps: snapshotSteps)
         }
         if parameterEditGeneration == savedParamGen {
             parametersDirty = false
@@ -545,6 +548,8 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             do {
                 let savedEditGen = self.editGeneration
                 let savedParamGen = self.parameterEditGeneration
+                let snapshotParams = self.parameters.parameters
+                let snapshotSteps = self.document_?.featureHistory.steps ?? []
                 let ext = url.pathExtension.lowercased()
                 let isEditableCAD = (ext == "step" || ext == "stp" || ext == "igs" || ext == "iges")
                 if isEditableCAD {
@@ -556,7 +561,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                         try ImportClient.contentKey(of: url)
                     }.value
                 }
-                try self.saveSidecar(for: url, savedParamGen: savedParamGen)
+                try self.saveSidecar(for: url, parameters: snapshotParams, steps: snapshotSteps, savedParamGen: savedParamGen)
                 let hasNewerEdits = (self.editGeneration != savedEditGen || self.parameterEditGeneration != savedParamGen)
                 if !hasNewerEdits {
                     self.document_?.isDirty = false
@@ -651,6 +656,8 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 do {
                     let savedEditGen = self.editGeneration
                     let savedParamGen = self.parameterEditGeneration
+                    let snapshotParams = self.parameters.parameters
+                    let snapshotSteps = self.document_?.featureHistory.steps ?? []
                     let client = try await self.ensureEditor()
                     try await client.export(to: dest, format: format)
                     if updateURL {
@@ -661,7 +668,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                         self.contentKey = try await Task.detached(priority: .utility) {
                             try ImportClient.contentKey(of: dest)
                         }.value
-                        try self.saveSidecar(for: dest, savedParamGen: savedParamGen)
+                        try self.saveSidecar(for: dest, parameters: snapshotParams, steps: snapshotSteps, savedParamGen: savedParamGen)
                         let hasNewerEdits = (self.editGeneration != savedEditGen || self.parameterEditGeneration != savedParamGen)
                         if !hasNewerEdits {
                             self.document_?.isDirty = false

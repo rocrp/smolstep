@@ -60,7 +60,7 @@ final class FeatureHistory {
     }
 
     /// Persists steps + user parameters to JSON alongside the document.
-    func saveJSON(to url: URL, parameters: [UserParameter]) throws {
+    func saveJSON(to url: URL, parameters: [UserParameter], steps snapshotSteps: [FeatureStep]? = nil) throws {
         struct Payload: Codable {
             struct ParamDTO: Codable {
                 let name: String
@@ -72,7 +72,7 @@ final class FeatureHistory {
             let parameters: [ParamDTO]
         }
         let payload = Payload(
-            steps: steps,
+            steps: snapshotSteps ?? steps,
             parameters: parameters.map { .init(name: $0.name, expression: $0.expression, unit: $0.unit, comment: $0.comment) }
         )
         let data = try JSONEncoder().encode(payload)
