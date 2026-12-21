@@ -894,10 +894,11 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     }
 
     @objc func measureSelection(_ sender: Any?) {
-        guard let id = selectedNodeIds.first else { NSSound.beep(); return }
+        guard !selectedNodeIds.isEmpty else { NSSound.beep(); return }
         Task { @MainActor [weak self] in
             guard let self, let d = self.document_ else { return }
             await self.pendingEditTask?.value
+            guard let id = self.selectedNodeIds.first else { NSSound.beep(); return }
             do {
                 let client = try await self.ensureEditor()
                 d.lastMeasurement = try await client.measure(nodeId: id)
