@@ -130,7 +130,7 @@ final class UICaptureTests: XCTestCase {
                 panel.bind(to: store)
                 root.addSubview(panel)
                 NSLayoutConstraint.activate([
-                    panel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+                    panel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 76),
                     panel.topAnchor.constraint(equalTo: root.topAnchor, constant: 62),
                 ])
             }

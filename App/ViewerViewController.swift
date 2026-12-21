@@ -89,7 +89,7 @@ final class ViewerViewController: NSViewController {
             hud.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             commandPalette.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             commandPalette.topAnchor.constraint(equalTo: root.topAnchor, constant: 120),
-            parametersPanel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+            parametersPanel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 76),
             parametersPanel.topAnchor.constraint(equalTo: root.topAnchor, constant: 62),
             status.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             status.centerYAnchor.constraint(equalTo: root.centerYAnchor),
