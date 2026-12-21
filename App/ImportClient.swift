@@ -80,7 +80,7 @@ enum ImportClient {
 
     /// SHA-256 of the file contents plus the cache version. Hashes a mapped view of the file:
     /// read buffers would be large allocations that macOS keeps cached in our footprint.
-    private static func contentKey(of url: URL) throws -> String {
+    static func contentKey(of url: URL) throws -> String {
         let data = try Data(contentsOf: url, options: .alwaysMapped)
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         return "\(digest)-\(cacheVersion)"

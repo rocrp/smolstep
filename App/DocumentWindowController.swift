@@ -287,14 +287,14 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             state.observe { [weak self] _ in
                 guard let self else { return }
                 self.window?.isDocumentEdited = state.isDirty
-                if let url = self.fileURL { self.scheduleSave(fileURL: url, contentKey: contentKey) }
+                if let url = self.fileURL { self.scheduleSave(fileURL: url, contentKey: self.contentKey ?? contentKey) }
             }
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window,
                                                    queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, self.saveTask != nil, let url = self.fileURL else { return }
                     self.saveTask?.cancel()
-                    state.savedState().save(fileURL: url, contentKey: contentKey)
+                    state.savedState().save(fileURL: url, contentKey: self.contentKey ?? contentKey)
                 }
             }
             document_ = state
@@ -546,6 +546,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                     let format: ExportFormat = (ext == "igs" || ext == "iges") ? .iges : .step
                     try await client.export(to: url, format: format)
                     try await client.markSaved()
+                    self.contentKey = try await Task.detached(priority: .utility) {
+                        try ImportClient.contentKey(of: url)
+                    }.value
                 }
                 try self.saveSidecar(for: url)
                 self.document_?.isDirty = false
@@ -642,6 +645,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                         self.window?.representedURL = dest
                         self.window?.title = dest.lastPathComponent
                         try await client.markSaved()
+                        self.contentKey = try await Task.detached(priority: .utility) {
+                            try ImportClient.contentKey(of: dest)
+                        }.value
                         try self.saveSidecar(for: dest)
                         self.document_?.isDirty = false
                         self.window?.isDocumentEdited = false
