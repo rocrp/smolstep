@@ -58,15 +58,19 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             self?.runOnSingleNode { client, id in try await client.translate(nodeId: id, delta: SIMD3(dx, dy, dz)) }
         }
         inspectorController.onRotate = { [weak self] axisIdx, deg in
+            guard let self else { return }
             var axis = SIMD3<Double>(0, 0, 0)
             axis[max(0, min(axisIdx, 2))] = 1
-            self?.runOnSingleNode { client, id in
-                try await client.rotate(nodeId: id, origin: .zero, axis: axis, angleDeg: deg)
+            let pivot = self.selectedNodeCenter()
+            self.runOnSingleNode { client, id in
+                try await client.rotate(nodeId: id, origin: pivot, axis: axis, angleDeg: deg)
             }
         }
         inspectorController.onScale = { [weak self] factor in
-            self?.runOnSingleNode { client, id in
-                try await client.scale(nodeId: id, center: .zero, factors: SIMD3(repeating: factor))
+            guard let self else { return }
+            let pivot = self.selectedNodeCenter()
+            self.runOnSingleNode { client, id in
+                try await client.scale(nodeId: id, center: pivot, factors: SIMD3(repeating: factor))
             }
         }
         inspectorController.onRename = { [weak self] name in
@@ -231,6 +235,12 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     private var selectedNodeIds: [Int] {
         guard let d = document_ else { return [] }
         return d.selectedNodes.sorted()
+    }
+
+    private func selectedNodeCenter() -> SIMD3<Double> {
+        guard let d = document_, let id = selectedNodeIds.first, id < d.model.nodes.count else { return .zero }
+        let c = d.model.nodes[id].center
+        return SIMD3(Double(c.x), Double(c.y), Double(c.z))
     }
 
     private func runOnSingleNode(_ op: @escaping (EditorClient, Int) async throws -> EditResult) {
@@ -477,17 +487,56 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         runOnSingleNode { client, id in try await client.shell(nodeId: id, thickness: v[0]) }
     }
 
-    @objc func splitSelectionZ(_ sender: Any?) {
-        runOnSingleNode { client, id in try await client.splitByPlane(nodeId: id, origin: .zero, normal: SIMD3(0, 0, 1)) }
+    @objc func splitSelectionX(_ sender: Any?) { splitSelection(normal: SIMD3(1, 0, 0)) }
+    @objc func splitSelectionY(_ sender: Any?) { splitSelection(normal: SIMD3(0, 1, 0)) }
+    @objc func splitSelectionZ(_ sender: Any?) { splitSelection(normal: SIMD3(0, 0, 1)) }
+
+    private func splitSelection(normal: SIMD3<Double>) {
+        let center = selectedNodeCenter()
+        runOnSingleNode { client, id in try await client.splitByPlane(nodeId: id, origin: center, normal: normal) }
     }
 
     @objc func duplicateSelection(_ sender: Any?) {
         runOnSingleNode { client, id in try await client.duplicate(nodeId: id, offset: SIMD3(10, 0, 0)) }
     }
 
-    @objc func mirrorSelectionX(_ sender: Any?) {
+    @objc func mirrorSelectionX(_ sender: Any?) { mirrorSelection(normal: SIMD3(1, 0, 0)) }
+    @objc func mirrorSelectionY(_ sender: Any?) { mirrorSelection(normal: SIMD3(0, 1, 0)) }
+    @objc func mirrorSelectionZ(_ sender: Any?) { mirrorSelection(normal: SIMD3(0, 0, 1)) }
+
+    private func mirrorSelection(normal: SIMD3<Double>) {
         runOnSingleNode { client, id in
-            try await client.mirror(nodeId: id, origin: .zero, normal: SIMD3(1, 0, 0), copy: true)
+            try await client.mirror(nodeId: id, origin: .zero, normal: normal, copy: true)
+        }
+    }
+
+    @objc func linearPatternSelection(_ sender: Any?) {
+        guard let v = promptValues(title: "Linear Pattern",
+                                   fields: [("Count", "3"), ("Step X (mm)", "25"), ("Step Y (mm)", "0"), ("Step Z (mm)", "0")]) else { return }
+        let count = max(2, Int(v[0].rounded()))
+        runOnSingleNode { client, id in
+            try await client.linearPattern(nodeId: id, count: count, step: SIMD3(v[1], v[2], v[3]))
+        }
+    }
+
+    @objc func circularPatternSelection(_ sender: Any?) {
+        guard let v = promptValues(title: "Circular Pattern (around Z)",
+                                   fields: [("Count", "6"), ("Total Angle (°)", "360")]) else { return }
+        let count = max(2, Int(v[0].rounded()))
+        runOnSingleNode { client, id in
+            try await client.circularPattern(nodeId: id, count: count, origin: .zero, axis: SIMD3(0, 0, 1),
+                                             totalAngleDeg: v[1])
+        }
+    }
+
+    @objc func extrudeFaceSelection(_ sender: Any?) {
+        guard let v = promptValues(title: "Extrude Face (Push/Pull)",
+                                   fields: [("Face Index (0…)", "0"), ("Distance (mm)", "5.0")]) else { return }
+        let faceIdx = max(0, Int(v[0].rounded()))
+        let dist = v[1]
+        let mode: ExtrudeMode = dist >= 0 ? .union : .subtract
+        runOnSingleNode { client, id in
+            try await client.extrudeFace(nodeId: id, faceIndex: faceIdx, distance: dist, mode: mode)
         }
     }
 
@@ -602,8 +651,11 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         case #selector(undoEdit(_:)): return d.canUndo
         case #selector(redoEdit(_:)): return d.canRedo
         case #selector(deleteSelection(_:)), #selector(filletSelection(_:)), #selector(chamferSelection(_:)),
-             #selector(shellSelection(_:)), #selector(splitSelectionZ(_:)), #selector(duplicateSelection(_:)),
-             #selector(mirrorSelectionX(_:)), #selector(measureSelection(_:)):
+             #selector(shellSelection(_:)), #selector(splitSelectionX(_:)), #selector(splitSelectionY(_:)),
+             #selector(splitSelectionZ(_:)), #selector(duplicateSelection(_:)),
+             #selector(mirrorSelectionX(_:)), #selector(mirrorSelectionY(_:)), #selector(mirrorSelectionZ(_:)),
+             #selector(linearPatternSelection(_:)), #selector(circularPatternSelection(_:)),
+             #selector(extrudeFaceSelection(_:)), #selector(measureSelection(_:)):
             return selCount >= 1
         case #selector(booleanUnion(_:)), #selector(booleanSubtract(_:)), #selector(booleanIntersect(_:)):
             return selCount == 2

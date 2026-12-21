@@ -15,7 +15,13 @@ A small, free and open-source viewer for STEP, IGES, 3MF and STL files on macOS,
 - **Edges.** Shows each part's edges as lines.
 - **Size.** Bounding-box size in millimetres for the selection or the whole model.
 - **Quick Look.** Press Space in Finder to preview a STEP, IGES or 3MF file.
-- **Remembered settings.** Groups, locks, visibility and view settings are saved per file and survive re-exports of that file. SmolStep never modifies your files.
+- **Remembered settings.** Groups, locks, visibility and view settings are saved per file and survive re-exports of that file. SmolStep never modifies your files unless you save or export.
+- **Direct CAD Editing (STEP & IGES).** Start a blank document (**⌘N**) or edit an opened STEP/IGES file in an isolated `SmolStepEditor` XPC session (lazily launched on first edit so read-only viewing stays lightweight):
+  - **Primitives:** Box, Cylinder, Sphere, Cone, Torus.
+  - **Transform & Patterns:** Move, Rotate/Scale around the selected part's center, Duplicate (**⌘D**), Mirror (X/Y/Z), Linear Pattern, Circular Pattern.
+  - **Booleans & Direct Modeling:** Union, Subtract, Intersect, Extrude Face (Push/Pull), Fillet, Chamfer, Shell/Hollow, Split by center plane (X/Y/Z).
+  - **Appearance & Exact Properties:** Rename, recolor, exact B-Rep volume/surface area/center of mass (**⇧⌘M**), Z=0 studio grid, RGB selection gizmo, Top/Front/Right/Isometric views (**⌘1–⌘4**).
+  - **Undo/Redo & Export:** Full Undo/Redo (**⌘Z** / **⇧⌘Z**), Save (**⌘S**), Save As (**⇧⌘S**), and export to STEP, IGES, and binary/ASCII STL.
 
 ## Formats
 

@@ -40,6 +40,12 @@ enum BooleanOp: Int64 {
     case intersect = 2
 }
 
+enum ExtrudeMode: Int64 {
+    case newBody = 0
+    case union = 1
+    case subtract = 2
+}
+
 enum ExportFormat {
     case step
     case iges
@@ -277,6 +283,15 @@ final class EditorClient: @unchecked Sendable {
         try await sendBlobCommand("shell") { msg in
             xpc_dictionary_set_int64(msg, "nodeId", Int64(nodeId))
             xpc_dictionary_set_double(msg, "thickness", thickness)
+        }
+    }
+
+    func extrudeFace(nodeId: Int, faceIndex: Int, distance: Double, mode: ExtrudeMode = .union) async throws -> EditResult {
+        try await sendBlobCommand("extrude_face") { msg in
+            xpc_dictionary_set_int64(msg, "nodeId", Int64(nodeId))
+            xpc_dictionary_set_int64(msg, "faceIndex", Int64(faceIndex))
+            xpc_dictionary_set_double(msg, "distance", distance)
+            xpc_dictionary_set_int64(msg, "mode", mode.rawValue)
         }
     }
 

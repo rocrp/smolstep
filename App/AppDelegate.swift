@@ -97,18 +97,35 @@ enum MainMenu {
         boolMenu.addItem(item("Intersect (Common)", #selector(DocumentWindowController.booleanIntersect(_:))))
         boolItem.submenu = boolMenu
 
+        let splitItem = item("Split by Center Plane", nil)
+        let splitMenu = NSMenu(title: "Split by Center Plane")
+        splitMenu.addItem(item("X Plane", #selector(DocumentWindowController.splitSelectionX(_:))))
+        splitMenu.addItem(item("Y Plane", #selector(DocumentWindowController.splitSelectionY(_:))))
+        splitMenu.addItem(item("Z Plane", #selector(DocumentWindowController.splitSelectionZ(_:))))
+        splitItem.submenu = splitMenu
+
+        let mirrorItem = item("Mirror Copy", nil)
+        let mirrorMenu = NSMenu(title: "Mirror Copy")
+        mirrorMenu.addItem(item("Across X Plane", #selector(DocumentWindowController.mirrorSelectionX(_:))))
+        mirrorMenu.addItem(item("Across Y Plane", #selector(DocumentWindowController.mirrorSelectionY(_:))))
+        mirrorMenu.addItem(item("Across Z Plane", #selector(DocumentWindowController.mirrorSelectionZ(_:))))
+        mirrorItem.submenu = mirrorMenu
+
         _ = submenu("Model", [
             addPrim,
             .separator(),
             boolItem,
             .separator(),
+            item("Extrude Face (Push/Pull)…", #selector(DocumentWindowController.extrudeFaceSelection(_:))),
             item("Fillet Edges…", #selector(DocumentWindowController.filletSelection(_:))),
             item("Chamfer Edges…", #selector(DocumentWindowController.chamferSelection(_:))),
             item("Shell / Hollow…", #selector(DocumentWindowController.shellSelection(_:))),
-            item("Split by Z=0 Plane", #selector(DocumentWindowController.splitSelectionZ(_:))),
+            splitItem,
             .separator(),
             item("Duplicate", #selector(DocumentWindowController.duplicateSelection(_:)), "d"),
-            item("Mirror across X Plane", #selector(DocumentWindowController.mirrorSelectionX(_:))),
+            mirrorItem,
+            item("Linear Pattern…", #selector(DocumentWindowController.linearPatternSelection(_:))),
+            item("Circular Pattern…", #selector(DocumentWindowController.circularPatternSelection(_:))),
             .separator(),
             item("Measure Exact Volume & Area", #selector(DocumentWindowController.measureSelection(_:)), "m", [.command, .shift]),
         ])

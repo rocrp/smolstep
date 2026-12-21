@@ -128,8 +128,44 @@ int main(int argc, char** argv) {
   require(smol_session_measure_node(s, bId, &mb, err, sizeof err) == SMOL_EDIT_OK, err);
   require(near(ma.volumeMm3, 500.0, 2.0) && near(mb.volumeMm3, 500.0, 2.0), "split halves volume == 500");
 
-  // 8. Export Blob, STEP, STL, and round-trip re-open STEP
-  std::string blobPath, stepPath, stlPath;
+  // 7b. Scale (uniform 2x -> volume x8)
+  uint32_t scBox = 0;
+  double scParams[4] = {10, 10, 10, 1};
+  require(smol_session_add_primitive(s, SMOL_PRIM_BOX, "ScaleBox", scParams, origin0, &scBox, err, sizeof err) ==
+              SMOL_EDIT_OK,
+          err);
+  require(smol_session_scale(s, scBox, origin0, 2.0, 2.0, 2.0, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(smol_session_measure_node(s, scBox, &m, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(near(m.volumeMm3, 8000.0, 2.0), "2x uniform scaled box volume == 8000");
+
+  // 7c. Mirror copy across X plane
+  double mOrigin[3] = {10, 0, 0}, mNormal[3] = {1, 0, 0};
+  uint32_t mirrorId = 0;
+  require(smol_session_mirror(s, scBox, mOrigin, mNormal, 1, &mirrorId, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(smol_session_measure_node(s, mirrorId, &m, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(near(m.centerOfMass[0], 20.0, 0.5), "mirrored COM x == 20");
+
+  // 7d. Linear & Circular patterns
+  uint32_t beforePat = smol_session_node_count(s);
+  require(smol_session_linear_pattern(s, scBox, 3, 25, 0, 0, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(smol_session_node_count(s) == beforePat + 2, "linear pattern added 2 copies");
+  beforePat = smol_session_node_count(s);
+  require(smol_session_circular_pattern(s, scBox, 4, origin0, nZ, 360.0, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(smol_session_node_count(s) == beforePat + 3, "circular pattern added 3 copies");
+
+  // 7e. Face extrude (new body)
+  uint32_t extBox = 0, extOut = 0;
+  require(smol_session_add_primitive(s, SMOL_PRIM_BOX, "ExtBox", scParams, origin0, &extBox, err, sizeof err) ==
+              SMOL_EDIT_OK,
+          err);
+  require(smol_session_extrude_face(s, extBox, 0, 5.0, SMOL_EXTRUDE_NEW_BODY, &extOut, err, sizeof err) ==
+              SMOL_EDIT_OK,
+          err);
+  require(smol_session_measure_node(s, extOut, &m, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(near(m.volumeMm3, 500.0, 2.0), "extruded face volume == 500");
+
+  // 8. Export Blob, STEP, IGES, STL (binary & ASCII), and round-trip re-open STEP
+  std::string blobPath, stepPath, igesPath, stlPath, stlAsciiPath;
   int blobFd = makeTempFd(blobPath);
   require(smol_session_export_blob(s, blobFd, &SMOL_IMPORT_DEFAULTS, err, sizeof err) == SMOL_EDIT_OK, err);
   require(fileSize(blobFd) > (off_t)sizeof(SmolBlobHeader), "blob non-empty");
@@ -140,10 +176,20 @@ int main(int argc, char** argv) {
   require(fileSize(stepFd) > 200, "exported STEP non-empty");
   close(stepFd);
 
+  int igesFd = makeTempFd(igesPath);
+  require(smol_session_export_iges(s, igesFd, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(fileSize(igesFd) > 200, "exported IGES non-empty");
+  close(igesFd);
+
   int stlFd = makeTempFd(stlPath);
   require(smol_session_export_stl(s, stlFd, 0, &SMOL_IMPORT_DEFAULTS, err, sizeof err) == SMOL_EDIT_OK, err);
   require(fileSize(stlFd) > 84, "exported binary STL non-empty");
   close(stlFd);
+
+  int stlAsciiFd = makeTempFd(stlAsciiPath);
+  require(smol_session_export_stl(s, stlAsciiFd, 1, &SMOL_IMPORT_DEFAULTS, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(fileSize(stlAsciiFd) > 100, "exported ASCII STL non-empty");
+  close(stlAsciiFd);
 
   // Round-trip re-open exported STEP
   int reopenFd = open(stepPath.c_str(), O_RDONLY);
@@ -156,7 +202,9 @@ int main(int argc, char** argv) {
 
   unlink(blobPath.c_str());
   unlink(stepPath.c_str());
+  unlink(igesPath.c_str());
   unlink(stlPath.c_str());
+  unlink(stlAsciiPath.c_str());
 
   // 9. Optional real fixture open + modify + export test
   if (argc > 1) {
