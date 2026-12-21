@@ -490,29 +490,34 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 do {
                     var out = "# Exported by SmolStep\n"
                     var vOffset = 1
-                    for node in model.nodes {
-                        guard let partIdx = node.part else { continue }
-                        let part = model.parts[partIdx]
-                        out += "o \(node.name.replacingOccurrences(of: " ", with: "_"))\n"
-                        let vStart = Int(part.vertexStart)
-                        let vCount = Int(part.vertexCount)
-                        let vPtr = model.vertices.baseAddress!
-                        for i in 0..<vCount {
-                            let v = vPtr[vStart + i]
-                            out += String(format: "v %.4f %.4f %.4f\n", v.position.x, v.position.y, v.position.z)
+                    try model.data.withUnsafeBytes { raw in
+                        guard let base = raw.baseAddress else { throw CocoaError(.fileReadUnknown) }
+                        let vPtr = base.advanced(by: Int(model.header.vertices.offset))
+                            .assumingMemoryBound(to: SmolVertex.self)
+                        let iPtr = base.advanced(by: Int(model.header.indices.offset))
+                            .assumingMemoryBound(to: UInt32.self)
+                        for node in model.nodes {
+                            guard let partIdx = node.part else { continue }
+                            let part = model.parts[partIdx]
+                            out += "o \(node.name.replacingOccurrences(of: " ", with: "_"))\n"
+                            let vStart = Int(part.vertexStart)
+                            let vCount = Int(part.vertexCount)
+                            for i in 0..<vCount {
+                                let v = vPtr[vStart + i]
+                                out += String(format: "v %.4f %.4f %.4f\n", v.position.0, v.position.1, v.position.2)
+                            }
+                            let iStart = Int(part.indexStart)
+                            let iCount = Int(part.indexCount)
+                            var t = 0
+                            while t + 2 < iCount {
+                                let a = Int(iPtr[iStart + t]) + vOffset
+                                let b = Int(iPtr[iStart + t + 1]) + vOffset
+                                let c = Int(iPtr[iStart + t + 2]) + vOffset
+                                out += "f \(a) \(b) \(c)\n"
+                                t += 3
+                            }
+                            vOffset += vCount
                         }
-                        let iStart = Int(part.indexStart)
-                        let iCount = Int(part.indexCount)
-                        let iPtr = model.indices.baseAddress!
-                        var t = 0
-                        while t + 2 < iCount {
-                            let a = Int(iPtr[iStart + t]) + vOffset
-                            let b = Int(iPtr[iStart + t + 1]) + vOffset
-                            let c = Int(iPtr[iStart + t + 2]) + vOffset
-                            out += "f \(a) \(b) \(c)\n"
-                            t += 3
-                        }
-                        vOffset += vCount
                     }
                     try out.write(to: dest, atomically: true, encoding: .utf8)
                 } catch {
@@ -564,7 +569,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         let ids = selectedNodeIds.sorted(by: >)
         guard !ids.isEmpty else { NSSound.beep(); return }
         runEdit(label: "Delete") { client in
-            var last = EditResult(model: nil, outNodeId: nil, canUndo: false, canRedo: false, isDirty: true)
+            var last = EditResult(model: nil, canUndo: false, canRedo: false, isDirty: true, nodeCount: 0, outNodeId: nil)
             for id in ids { last = try await client.delete(nodeId: id) }
             return last
         }
