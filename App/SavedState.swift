@@ -76,18 +76,23 @@ struct SavedState: Codable {
         directory()?.appending(path: "content-\(key.prefix(32)).json")
     }
 
-    /// Sandbox-safe location in Application Support for per-document parameters and feature history JSON.
-    static func historyURL(forPath url: URL) -> URL? {
+    /// Sandbox-safe locations in Application Support for per-document parameters and feature history JSON.
+    /// Saved under both the file's path and content hash so moved/renamed documents retain saved metadata.
+    static func historyURLs(forPath url: URL, contentKey: String?) -> [URL] {
         let dir = URL.applicationSupportDirectory.appending(path: "History", directoryHint: .isDirectory)
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         } catch {
             log.error("cannot create history directory: \(error)")
-            return nil
+            return []
         }
         let digest = SHA256.hash(data: Data(url.standardizedFileURL.path.utf8)).prefix(16)
             .map { String(format: "%02x", $0) }.joined()
-        return dir.appending(path: "history-\(digest).json")
+        var urls = [dir.appending(path: "history-\(digest).json")]
+        if let contentKey, !contentKey.isEmpty {
+            urls.append(dir.appending(path: "history-content-\(contentKey.prefix(32)).json"))
+        }
+        return urls
     }
 }
 

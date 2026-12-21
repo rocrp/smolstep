@@ -19,6 +19,8 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     private var closeAfterSave = false
     private let parameters = ParametersStore()
     private var isRestoringParameters = false
+    private var parametersDirty = false
+    private var contentKey: String?
     private var keyMonitor: Any?
     private let explodeSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
 
@@ -78,6 +80,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             guard let self else { return }
             self.viewerController.parametersPanel.reload()
             if !self.isRestoringParameters, let d = self.document_ {
+                self.parametersDirty = true
                 d.isDirty = true
                 self.window?.isDocumentEdited = true
             }
@@ -271,12 +274,15 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 state.smartGroup()
                 state.selection = []
             }
-            if let historyURL = SavedState.historyURL(forPath: fileURL),
-               let savedParams = state.featureHistory.loadJSON(from: historyURL) {
-                isRestoringParameters = true
-                defer { isRestoringParameters = false }
-                parameters.parameters = savedParams
-                state.historyLabels = state.featureHistory.labels
+            self.contentKey = contentKey
+            for historyURL in SavedState.historyURLs(forPath: fileURL, contentKey: contentKey) {
+                if let savedParams = state.featureHistory.loadJSON(from: historyURL) {
+                    isRestoringParameters = true
+                    defer { isRestoringParameters = false }
+                    parameters.parameters = savedParams
+                    state.historyLabels = state.featureHistory.labels
+                    break
+                }
             }
             state.observe { [weak self] _ in
                 guard let self else { return }
@@ -356,8 +362,11 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     }
 
     private func saveSidecar(for modelURL: URL) throws {
-        guard let d = document_, let url = SavedState.historyURL(forPath: modelURL) else { return }
-        try d.featureHistory.saveJSON(to: url, parameters: parameters.parameters)
+        guard let d = document_ else { return }
+        for url in SavedState.historyURLs(forPath: modelURL, contentKey: contentKey) {
+            try d.featureHistory.saveJSON(to: url, parameters: parameters.parameters)
+        }
+        parametersDirty = false
     }
 
     private func runEdit(label: String? = nil,
@@ -388,7 +397,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 }
                 onSuccess?(d)
                 d.applyEdit(result, selectNodeId: result.outNodeId)
-                self.window?.isDocumentEdited = result.isDirty
+                let dirty = result.isDirty || self.parametersDirty
+                d.isDirty = dirty
+                self.window?.isDocumentEdited = dirty
             } catch {
                 self.showError(error)
             }
@@ -528,11 +539,14 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             guard let self else { return }
             await self.pendingEditTask?.value
             do {
-                let client = try await self.ensureEditor()
                 let ext = url.pathExtension.lowercased()
-                let format: ExportFormat = (ext == "igs" || ext == "iges") ? .iges : .step
-                try await client.export(to: url, format: format)
-                try await client.markSaved()
+                let isEditableCAD = (ext == "step" || ext == "stp" || ext == "igs" || ext == "iges")
+                if isEditableCAD {
+                    let client = try await self.ensureEditor()
+                    let format: ExportFormat = (ext == "igs" || ext == "iges") ? .iges : .step
+                    try await client.export(to: url, format: format)
+                    try await client.markSaved()
+                }
                 try self.saveSidecar(for: url)
                 self.document_?.isDirty = false
                 self.window?.isDocumentEdited = false
@@ -685,7 +699,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                     d.featureHistory.record(label: "Delete", opKind: "delete", targetNodeId: last.outNodeId)
                     d.historyLabels = d.featureHistory.labels
                     d.applyEdit(last, selectNodeId: nil)
-                    self.window?.isDocumentEdited = last.isDirty
+                    let dirty = last.isDirty || self.parametersDirty
+                    d.isDirty = dirty
+                    self.window?.isDocumentEdited = dirty
                 }
             } catch {
                 // Reload the last successful partial delete so the viewport and history stay in sync.
@@ -693,7 +709,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                     d.featureHistory.record(label: "Delete", opKind: "delete", targetNodeId: last.outNodeId)
                     d.historyLabels = d.featureHistory.labels
                     d.applyEdit(last, selectNodeId: nil)
-                    self.window?.isDocumentEdited = last.isDirty
+                    let dirty = last.isDirty || self.parametersDirty
+                    d.isDirty = dirty
+                    self.window?.isDocumentEdited = dirty
                 }
                 self.showError(error)
             }
