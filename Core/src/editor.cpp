@@ -584,7 +584,8 @@ struct SmolSession {
 
 namespace {
 
-SmolEditStatus runCatching(char* error, size_t errorLength, auto&& fn) {
+template <typename Fn>
+SmolEditStatus runCatching(char* error, size_t errorLength, Fn&& fn) {
   try {
     return fn();
   } catch (const smol::ImportError& e) {
@@ -1015,7 +1016,7 @@ SmolEditStatus smol_session_rotate(SmolSession* session, uint32_t nodeId, const 
     session->pushUndo();
     gp_Ax1 ax(gp_Pnt(axisOrigin[0], axisOrigin[1], axisOrigin[2]), gp_Dir(axisDir[0], axisDir[1], axisDir[2]));
     gp_Trsf r;
-    r.SetRotation(ax, angleDeg * kPi / 180.0);
+    r.SetRotation(ax, angleDeg * smol::kPi / 180.0);
     r.Multiply(session->nodes[nodeId].local);
     session->nodes[nodeId].local = r;
     return SMOL_EDIT_OK;
@@ -1179,7 +1180,7 @@ SmolEditStatus smol_session_circular_pattern(SmolSession* session, uint32_t node
       dup.depth = 0;
       dup.name = src.name + " " + std::to_string(k + 1);
       gp_Trsf rot;
-      rot.SetRotation(ax, stepDeg * k * kPi / 180.0);
+      rot.SetRotation(ax, stepDeg * k * smol::kPi / 180.0);
       rot.Multiply(w);
       dup.local = rot;
       session->nodes.push_back(std::move(dup));
