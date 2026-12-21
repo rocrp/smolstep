@@ -113,19 +113,33 @@ final class ViewerViewController: NSViewController {
         metalView.needsDisplay = true
     }
 
+    /// Moves the camera to a standard CAD orientation (Top, Front, Right, Isometric).
+    func setViewPreset(_ preset: Camera.ViewPreset) {
+        guard let renderer else { return }
+        renderer.camera.setPreset(preset)
+        metalView.needsDisplay = true
+    }
+
     private func update(_ change: DocumentState.Change) {
         guard let document, let renderer else { return }
+        if change == .model {
+            renderer.load(document.model, preserveCamera: true)
+        }
         if change != .tree {
             let offsets = document.offsets
             renderer.scene = document.sceneState(offsets: offsets)
             let (lo, hi) = document.displayedBounds(offsets: offsets)
-            renderer.camera.sceneRadius = max(document.model.radius, simd_length(hi - lo) / 2)
+            renderer.camera.sceneRadius = max(document.model.radius, simd_length(hi - lo) / 2, 10)
             metalView.needsDisplay = true
         }
-        let (title, size) = document.selectionSize
-        let text = [size.x, size.y, size.z].map { $0.formatted(.number.precision(.fractionLength(2))) }
-            .joined(separator: " × ")
-        sizeLabel.stringValue = "\(title): \(text) mm"
+        if document.model.nodes.isEmpty {
+            sizeLabel.stringValue = "Empty document — add a primitive from Model menu"
+        } else {
+            let (title, size) = document.selectionSize
+            let text = [size.x, size.y, size.z].map { $0.formatted(.number.precision(.fractionLength(2))) }
+                .joined(separator: " × ")
+            sizeLabel.stringValue = "\(title): \(text) mm"
+        }
     }
 
     private func picked(_ node: Int?, extend: Bool) {

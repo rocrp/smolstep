@@ -10,7 +10,7 @@ final class PartTreeViewController: NSViewController, NSOutlineViewDataSource, N
                 switch change {
                 case .tree: self?.reload(expand: false)
                 case .selection: self?.syncSelection()
-                case .scene: break
+                case .scene, .model: break
                 }
             }
         }
@@ -140,6 +140,13 @@ final class PartTreeViewController: NSViewController, NSOutlineViewDataSource, N
         menu.addItem(NSMenuItem(title: "Ungroup", action: #selector(DocumentWindowController.ungroupSelection(_:)),
                                 keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Lock (Explode as One)", action: #selector(DocumentWindowController.toggleLock(_:)),
+                                keyEquivalent: ""))
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Duplicate", action: #selector(DocumentWindowController.duplicateSelection(_:)),
+                                keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Measure Exact Volume & Area",
+                                action: #selector(DocumentWindowController.measureSelection(_:)), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Delete", action: #selector(DocumentWindowController.deleteSelection(_:)),
                                 keyEquivalent: ""))
         for item in menu.items where item.action == #selector(toggleHidden(_:)) { item.target = self }
     }

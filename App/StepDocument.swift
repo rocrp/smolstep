@@ -1,17 +1,26 @@
 import AppKit
 
-/// A model file (STEP, IGES, 3MF, STL) opened for viewing. The document does not read the file itself:
-/// the window imports it through the importer service, so this only keeps the URL.
+/// A CAD model document (STEP, IGES, 3MF, STL, or a new blank document).
+/// Viewing uses the fast read-only importer cache; editing lazily attaches a SmolStepEditor
+/// XPC session with exact OpenCascade B-Rep geometry and undo/redo.
 final class StepDocument: NSDocument {
     override nonisolated class var autosavesInPlace: Bool { false }
+
+    weak var editorWindow: DocumentWindowController?
 
     override nonisolated func read(from url: URL, ofType typeName: String) throws {}
 
     override func makeWindowControllers() {
-        addWindowController(DocumentWindowController(fileURL: fileURL))
+        let controller = DocumentWindowController(fileURL: fileURL)
+        editorWindow = controller
+        addWindowController(controller)
     }
 
-    override var isDocumentEdited: Bool { false }
+    override var isDocumentEdited: Bool {
+        MainActor.assumeIsolated {
+            editorWindow?.isDirty ?? false
+        }
+    }
 }
 
 /// Opens a supported file by its extension, whatever type another installed app has claimed

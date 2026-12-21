@@ -1,15 +1,21 @@
 import AppKit
+import UniformTypeIdentifiers
+import simd
 
 /// One window per model file: part tree | 3D view | inspector.
 @MainActor
-final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSMenuItemValidation {
-    private let fileURL: URL?
+final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSMenuItemValidation, NSWindowDelegate {
+    private var fileURL: URL?
     private let splitController = NSSplitViewController()
     private let treeController = PartTreeViewController()
     private let viewerController = ViewerViewController()
     private let inspectorController = InspectorViewController()
     private var document_: DocumentState?
+    private var editor: EditorClient?
+    private var editorOpened = false
     private let explodeSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
+
+    var isDirty: Bool { document_?.isDirty ?? false }
 
     init(fileURL: URL?) {
         self.fileURL = fileURL
@@ -18,6 +24,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                               backing: .buffered, defer: false)
         window.minSize = NSSize(width: 720, height: 440)
         super.init(window: window)
+        window.delegate = self
 
         let sidebar = NSSplitViewItem(sidebarWithViewController: treeController)
         sidebar.minimumThickness = 180
@@ -29,7 +36,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         splitController.splitViewItems = [sidebar, content, inspector]
         let frame = window.frame
         window.contentViewController = splitController
-        window.setFrame(frame, display: false)  // the split view would shrink it to its minimum
+        window.setFrame(frame, display: false)
 
         let toolbar = NSToolbar(identifier: "SmolStepToolbar")
         toolbar.delegate = self
@@ -42,11 +49,44 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         explodeSlider.isContinuous = true
         explodeSlider.isEnabled = false
 
+        wireInspector()
         Task { await load() }
     }
 
-    /// Most of the screen, so the model gets room: 85% of the visible area, at most
-    /// 2000 × 1300 points, centered. Further windows cascade from the front one.
+    private func wireInspector() {
+        inspectorController.onTranslate = { [weak self] dx, dy, dz in
+            self?.runOnSingleNode { client, id in try await client.translate(nodeId: id, delta: SIMD3(dx, dy, dz)) }
+        }
+        inspectorController.onRotate = { [weak self] axisIdx, deg in
+            var axis = SIMD3<Double>(0, 0, 0)
+            axis[max(0, min(axisIdx, 2))] = 1
+            self?.runOnSingleNode { client, id in
+                try await client.rotate(nodeId: id, origin: .zero, axis: axis, angleDeg: deg)
+            }
+        }
+        inspectorController.onScale = { [weak self] factor in
+            self?.runOnSingleNode { client, id in
+                try await client.scale(nodeId: id, center: .zero, factors: SIMD3(repeating: factor))
+            }
+        }
+        inspectorController.onRename = { [weak self] name in
+            self?.runOnSingleNode { client, id in try await client.rename(nodeId: id, name: name) }
+        }
+        inspectorController.onColor = { [weak self] r, g, b, a in
+            self?.runOnSingleNode { client, id in try await client.setColor(nodeId: id, r: r, g: g, b: b, a: a) }
+        }
+        inspectorController.onFillet = { [weak self] radius in
+            self?.runOnSingleNode { client, id in try await client.fillet(nodeId: id, radius: radius) }
+        }
+        inspectorController.onChamfer = { [weak self] distance in
+            self?.runOnSingleNode { client, id in try await client.chamfer(nodeId: id, distance: distance) }
+        }
+        inspectorController.onShell = { [weak self] thickness in
+            self?.runOnSingleNode { client, id in try await client.shell(nodeId: id, thickness: thickness) }
+        }
+        inspectorController.onMeasure = { [weak self] in self?.measureSelection(nil) }
+    }
+
     private static func defaultFrame() -> NSRect {
         let screen = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let size = NSSize(width: min(screen.width * 0.85, 2000), height: min(screen.height * 0.85, 1300))
@@ -61,9 +101,44 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard isDirty else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Do you want to save the changes made to this document?"
+        alert.informativeText = "Your changes will be lost if you don't save them."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Don't Save")
+        alert.alertStyle = .warning
+        let response = alert.runModal()
+        switch response {
+        case .alertFirstButtonReturn:
+            saveDocument(nil)
+            return false
+        case .alertThirdButtonReturn:
+            editor?.close()
+            editor = nil
+            return true
+        default:
+            return false
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        editor?.close()
+        editor = nil
+    }
+
     private func load() async {
         guard let fileURL else {
-            viewerController.showError("The file has no location on disk.")
+            // New blank CAD document
+            let state = DocumentState(model: MeshModel.empty())
+            state.showGrid = true
+            document_ = state
+            treeController.document = state
+            inspectorController.document = state
+            viewerController.document = state
+            explodeSlider.isEnabled = true
             return
         }
         viewerController.showProgress("Opening \(fileURL.lastPathComponent)…")
@@ -73,16 +148,20 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             if !Self.debugOverrides, let saved = SavedState.load(fileURL: fileURL, contentKey: contentKey) {
                 state.apply(saved)
             } else {
-                state.smartGroup()  // first open: boards in flat assemblies explode as one
+                state.smartGroup()
                 state.selection = []
             }
-            state.observe { [weak self] _ in self?.scheduleSave(fileURL: fileURL, contentKey: contentKey) }
+            state.observe { [weak self] _ in
+                guard let self else { return }
+                self.window?.isDocumentEdited = state.isDirty
+                if let url = self.fileURL { self.scheduleSave(fileURL: url, contentKey: contentKey) }
+            }
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window,
                                                    queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, self.saveTask != nil else { return }
+                    guard let self, self.saveTask != nil, let url = self.fileURL else { return }
                     self.saveTask?.cancel()
-                    state.savedState().save(fileURL: fileURL, contentKey: contentKey)
+                    state.savedState().save(fileURL: url, contentKey: contentKey)
                 }
             }
             document_ = state
@@ -91,7 +170,6 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             viewerController.document = state
             explodeSlider.isEnabled = true
             #if DEBUG
-            // Demo recording: `-debugPlay YES [-debugPlayLoop YES] [-debugWindowSize 1280x800]`.
             if let size = UserDefaults.standard.string(forKey: "debugWindowSize")?.split(separator: "x")
                 .compactMap({ Double($0) }), size.count == 2, let window {
                 window.setFrame(NSRect(x: 80, y: 80, width: size[0], height: size[1]), display: true)
@@ -113,9 +191,58 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         }
     }
 
+    /// Lazily spins up the SmolStepEditor XPC session on first edit, keeping read-only viewing ultra-lightweight.
+    private func ensureEditor() async throws -> EditorClient {
+        if let editor, editorOpened { return editor }
+        let client = editor ?? EditorClient()
+        editor = client
+        if let url = fileURL {
+            let ext = url.pathExtension.lowercased()
+            guard ext == "step" || ext == "stp" || ext == "igs" || ext == "iges" else {
+                throw EditorClient.EditorError.failed("Direct CAD editing supports STEP and IGES files. Use File → New CAD Document to model from scratch.")
+            }
+            _ = try await client.open(fileURL: url)
+        } else {
+            _ = try await client.newDocument()
+        }
+        editorOpened = true
+        return client
+    }
+
+    private func showError(_ error: Error) {
+        let alert = NSAlert(error: error)
+        if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+    }
+
+    private func runEdit(_ op: @escaping (EditorClient) async throws -> EditResult) {
+        Task { @MainActor [weak self] in
+            guard let self, let d = self.document_ else { return }
+            do {
+                let client = try await self.ensureEditor()
+                let result = try await op(client)
+                d.applyEdit(result, selectNodeId: result.outNodeId)
+                self.window?.isDocumentEdited = result.isDirty
+            } catch {
+                self.showError(error)
+            }
+        }
+    }
+
+    private var selectedNodeIds: [Int] {
+        guard let d = document_ else { return [] }
+        return d.selectedNodes.sorted()
+    }
+
+    private func runOnSingleNode(_ op: @escaping (EditorClient, Int) async throws -> EditResult) {
+        guard let id = selectedNodeIds.first else {
+            NSSound.beep()
+            return
+        }
+        runEdit { client in try await op(client, id) }
+    }
+
     private var saveTask: Task<Void, Never>?
 
-    /// Saves view state a moment after the last change, so slider drags write once.
     private func scheduleSave(fileURL: URL, contentKey: String) {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -138,9 +265,12 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     private static let explodeItem = NSToolbarItem.Identifier("explode")
     private static let fitItem = NSToolbarItem.Identifier("fit")
     private static let playItem = NSToolbarItem.Identifier("play")
+    private static let addBoxItem = NSToolbarItem.Identifier("addBox")
+    private static let undoItem = NSToolbarItem.Identifier("undo")
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.playItem, Self.explodeItem, Self.fitItem,
+        [.toggleSidebar, .sidebarTrackingSeparator, Self.undoItem, Self.addBoxItem, .flexibleSpace,
+         Self.playItem, Self.explodeItem, Self.fitItem,
          .inspectorTrackingSeparator, .flexibleSpace, .toggleInspector]
     }
 
@@ -151,6 +281,22 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         switch id {
+        case Self.undoItem:
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.label = "Undo"
+            item.toolTip = "Undo last edit (⌘Z)"
+            item.image = NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: "Undo")
+            item.action = #selector(undoEdit(_:))
+            item.target = self
+            return item
+        case Self.addBoxItem:
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.label = "Add Box"
+            item.toolTip = "Add a Box primitive"
+            item.image = NSImage(systemSymbolName: "cube.fill", accessibilityDescription: "Add Box")
+            item.action = #selector(addBox(_:))
+            item.target = self
+            return item
         case Self.explodeItem:
             let item = NSToolbarItem(itemIdentifier: id)
             item.label = "Explode"
@@ -191,6 +337,173 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         document_?.explode = sender.floatValue
     }
 
+    // MARK: Save & Export
+
+    @objc func saveDocument(_ sender: Any?) {
+        guard let url = fileURL else { return saveDocumentAs(sender) }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let client = try await self.ensureEditor()
+                let ext = url.pathExtension.lowercased()
+                let format: ExportFormat = (ext == "igs" || ext == "iges") ? .iges : .step
+                try await client.export(to: url, format: format)
+                try await client.markSaved()
+                self.document_?.isDirty = false
+                self.window?.isDocumentEdited = false
+            } catch {
+                self.showError(error)
+            }
+        }
+    }
+
+    @objc func saveDocumentAs(_ sender: Any?) { exportWithPanel(format: .step, defaultName: "model.step", updateURL: true) }
+    @objc func exportSTEP(_ sender: Any?) { exportWithPanel(format: .step, defaultName: "model.step", updateURL: false) }
+    @objc func exportIGES(_ sender: Any?) { exportWithPanel(format: .iges, defaultName: "model.igs", updateURL: false) }
+    @objc func exportSTLBinary(_ sender: Any?) { exportWithPanel(format: .stlBinary, defaultName: "model.stl", updateURL: false) }
+    @objc func exportSTLASCII(_ sender: Any?) { exportWithPanel(format: .stlASCII, defaultName: "model.stl", updateURL: false) }
+
+    private func exportWithPanel(format: ExportFormat, defaultName: String, updateURL: Bool) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = fileURL?.lastPathComponent ?? defaultName
+        panel.canCreateDirectories = true
+        guard let window else { return }
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let dest = panel.url, let self else { return }
+            Task { @MainActor in
+                do {
+                    let client = try await self.ensureEditor()
+                    try await client.export(to: dest, format: format)
+                    if updateURL {
+                        self.fileURL = dest
+                        self.window?.representedURL = dest
+                        self.window?.title = dest.lastPathComponent
+                        try await client.markSaved()
+                        self.document_?.isDirty = false
+                        self.window?.isDocumentEdited = false
+                    }
+                } catch {
+                    self.showError(error)
+                }
+            }
+        }
+    }
+
+    // MARK: Edit / Undo / Redo
+
+    @objc func undoEdit(_ sender: Any?) { runEdit { try await $0.undo() } }
+    @objc func redoEdit(_ sender: Any?) { runEdit { try await $0.redo() } }
+    @objc func deleteSelection(_ sender: Any?) { runOnSingleNode { client, id in try await client.delete(nodeId: id) } }
+
+    // MARK: Primitives
+
+    private func promptValues(title: String, fields: [(String, String)]) -> [Double]? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.spacing = 6
+        var inputs: [NSTextField] = []
+        for (label, def) in fields {
+            let row = NSStackView()
+            row.spacing = 8
+            let lbl = NSTextField(labelWithString: label)
+            lbl.widthAnchor.constraint(equalToConstant: 110).isActive = true
+            let tf = NSTextField(string: def)
+            tf.widthAnchor.constraint(equalToConstant: 90).isActive = true
+            row.addArrangedSubview(lbl)
+            row.addArrangedSubview(tf)
+            stack.addArrangedSubview(row)
+            inputs.append(tf)
+        }
+        alert.accessoryView = stack
+        stack.layoutSubtreeIfNeeded()
+        alert.accessoryView?.setFrameSize(stack.fittingSize)
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        return inputs.map { $0.doubleValue }
+    }
+
+    @objc func addBox(_ sender: Any?) {
+        guard let v = promptValues(title: "Add Box (mm)", fields: [("Width (X)", "20"), ("Depth (Y)", "20"), ("Height (Z)", "20")]) else { return }
+        runEdit { try await $0.addPrimitive(.box, params: [v[0], v[1], v[2], 1]) }
+    }
+
+    @objc func addCylinder(_ sender: Any?) {
+        guard let v = promptValues(title: "Add Cylinder (mm)", fields: [("Radius", "10"), ("Height", "25")]) else { return }
+        runEdit { try await $0.addPrimitive(.cylinder, params: [v[0], v[1], 0, 0]) }
+    }
+
+    @objc func addSphere(_ sender: Any?) {
+        guard let v = promptValues(title: "Add Sphere (mm)", fields: [("Radius", "10")]) else { return }
+        runEdit { try await $0.addPrimitive(.sphere, params: [v[0], 0, 0, 0]) }
+    }
+
+    @objc func addCone(_ sender: Any?) {
+        guard let v = promptValues(title: "Add Cone (mm)", fields: [("Bottom Radius", "10"), ("Top Radius", "0"), ("Height", "20")]) else { return }
+        runEdit { try await $0.addPrimitive(.cone, params: [v[0], v[1], v[2], 0]) }
+    }
+
+    @objc func addTorus(_ sender: Any?) {
+        guard let v = promptValues(title: "Add Torus (mm)", fields: [("Major Radius", "15"), ("Minor Radius", "4")]) else { return }
+        runEdit { try await $0.addPrimitive(.torus, params: [v[0], v[1], 0, 0]) }
+    }
+
+    // MARK: Booleans & Direct Modeling
+
+    private func runBoolean(_ op: BooleanOp) {
+        let ids = selectedNodeIds
+        guard ids.count == 2 else { return }
+        runEdit { try await $0.boolean(op, target: ids[0], tool: ids[1], keepTool: false) }
+    }
+
+    @objc func booleanUnion(_ sender: Any?) { runBoolean(.union) }
+    @objc func booleanSubtract(_ sender: Any?) { runBoolean(.subtract) }
+    @objc func booleanIntersect(_ sender: Any?) { runBoolean(.intersect) }
+
+    @objc func filletSelection(_ sender: Any?) {
+        guard let v = promptValues(title: "Fillet All Edges (mm)", fields: [("Radius", "1.0")]) else { return }
+        runOnSingleNode { client, id in try await client.fillet(nodeId: id, radius: v[0]) }
+    }
+
+    @objc func chamferSelection(_ sender: Any?) {
+        guard let v = promptValues(title: "Chamfer All Edges (mm)", fields: [("Distance", "1.0")]) else { return }
+        runOnSingleNode { client, id in try await client.chamfer(nodeId: id, distance: v[0]) }
+    }
+
+    @objc func shellSelection(_ sender: Any?) {
+        guard let v = promptValues(title: "Shell / Hollow (mm)", fields: [("Thickness", "-1.0")]) else { return }
+        runOnSingleNode { client, id in try await client.shell(nodeId: id, thickness: v[0]) }
+    }
+
+    @objc func splitSelectionZ(_ sender: Any?) {
+        runOnSingleNode { client, id in try await client.splitByPlane(nodeId: id, origin: .zero, normal: SIMD3(0, 0, 1)) }
+    }
+
+    @objc func duplicateSelection(_ sender: Any?) {
+        runOnSingleNode { client, id in try await client.duplicate(nodeId: id, offset: SIMD3(10, 0, 0)) }
+    }
+
+    @objc func mirrorSelectionX(_ sender: Any?) {
+        runOnSingleNode { client, id in
+            try await client.mirror(nodeId: id, origin: .zero, normal: SIMD3(1, 0, 0), copy: true)
+        }
+    }
+
+    @objc func measureSelection(_ sender: Any?) {
+        guard let id = selectedNodeIds.first else { NSSound.beep(); return }
+        Task { @MainActor [weak self] in
+            guard let self, let d = self.document_ else { return }
+            do {
+                let client = try await self.ensureEditor()
+                d.lastMeasurement = try await client.measure(nodeId: id)
+            } catch {
+                self.showError(error)
+            }
+        }
+    }
+
     // MARK: Explode animation
 
     private var displayLink: CADisplayLink?
@@ -198,13 +511,10 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     private var lastAnimatedValue: Float?
     private static let animationDuration: CFTimeInterval = 1.2
 
-    /// Animates to fully exploded, or back to assembled when more than half exploded.
-    /// Pressing it again while running reverses from where the parts are.
     @objc func playExplode(_ sender: Any?) {
         guard let d = document_ else { return }
         let target: Float
         if let running = animation { target = running.to > 0.5 ? 0 : 1 } else { target = d.explode > 0.5 ? 0 : 1 }
-        // Frame the end state on the way: zoom out while exploding, back in while assembling.
         let cameras = viewerController.currentCamera.flatMap { from in
             viewerController.fittedCamera(explode: target).map { (from, $0) }
         }
@@ -219,12 +529,11 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
 
     @objc private func animationFrame(_ link: CADisplayLink) {
         guard let d = document_, let a = animation else { return stopAnimation() }
-        // Someone moved a slider meanwhile: they win.
         if let last = lastAnimatedValue, last != d.explode { return stopAnimation() }
         let distance = abs(a.to - a.from)
         let duration = max(Self.animationDuration * CFTimeInterval(distance), 0.15)
         let p = Float(min((link.targetTimestamp - a.start) / duration, 1))
-        let eased = p < 0.5 ? 4 * p * p * p : 1 - pow(-2 * p + 2, 3) / 2  // ease in-out cubic
+        let eased = p < 0.5 ? 4 * p * p * p : 1 - pow(-2 * p + 2, 3) / 2
         d.explode = a.from + (a.to - a.from) * eased
         if let (from, to) = a.camera { viewerController.moveCamera(from: from, to: to, progress: eased) }
         lastAnimatedValue = d.explode
@@ -249,7 +558,12 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     }
 
     @objc func fitModel(_ sender: Any?) { viewerController.fit() }
+    @objc func viewTop(_ sender: Any?) { viewerController.setViewPreset(.top) }
+    @objc func viewFront(_ sender: Any?) { viewerController.setViewPreset(.front) }
+    @objc func viewRight(_ sender: Any?) { viewerController.setViewPreset(.right) }
+    @objc func viewIsometric(_ sender: Any?) { viewerController.setViewPreset(.isometric) }
     @objc func toggleEdges(_ sender: Any?) { document_?.showEdges.toggle() }
+    @objc func toggleGrid(_ sender: Any?) { document_?.showGrid.toggle() }
     @objc func toggleXray(_ sender: Any?) { document_?.xray.toggle() }
     @objc func toggleSection(_ sender: Any?) { document_?.section.enabled.toggle() }
     @objc func hideSelection(_ sender: Any?) {
@@ -279,10 +593,20 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let d = document_ else { return false }
         let single = d.selection.count == 1 ? d.selection.first : nil
+        let selCount = selectedNodeIds.count
         switch item.action {
         case #selector(toggleEdges(_:)): item.state = d.showEdges ? .on : .off
+        case #selector(toggleGrid(_:)): item.state = d.showGrid ? .on : .off
         case #selector(toggleXray(_:)): item.state = d.xray ? .on : .off
         case #selector(toggleSection(_:)): item.state = d.section.enabled ? .on : .off
+        case #selector(undoEdit(_:)): return d.canUndo
+        case #selector(redoEdit(_:)): return d.canRedo
+        case #selector(deleteSelection(_:)), #selector(filletSelection(_:)), #selector(chamferSelection(_:)),
+             #selector(shellSelection(_:)), #selector(splitSelectionZ(_:)), #selector(duplicateSelection(_:)),
+             #selector(mirrorSelectionX(_:)), #selector(measureSelection(_:)):
+            return selCount >= 1
+        case #selector(booleanUnion(_:)), #selector(booleanSubtract(_:)), #selector(booleanIntersect(_:)):
+            return selCount == 2
         case #selector(hideSelection(_:)), #selector(isolateSelection(_:)): return !d.selection.isEmpty
         case #selector(showAllParts(_:)): return d.hasHiddenParts
         case #selector(groupSelection(_:)): return !d.groupableSelection.isEmpty

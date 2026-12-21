@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
     paths-ignore: ["**.md", "docs/**", "LICENSE"]
   pull_request:
     paths-ignore: ["**.md", "docs/**", "LICENSE"]
@@ -36,6 +36,10 @@ jobs:
           for f in Tests/Fixtures/as1_pe_203.stp Tests/Fixtures/*.igs Tests/Fixtures/*.3mf Tests/Fixtures/*.stl; do
             just import "$f" "$RUNNER_TEMP/smoke.smolblob"
           done
+      - name: CAD Editor C++ tests
+        run: |
+          cmake --build .build/core --target smolstep-edit-test
+          .build/core/smolstep-edit-test Tests/Fixtures/as1_pe_203.stp
       - name: Build app (ad-hoc signed)
         run: |
           xcodegen generate --quiet

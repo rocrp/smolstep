@@ -28,9 +28,9 @@ struct SectionSettings: Equatable {
 /// View state of one open STEP file. Views register for changes with `observe`.
 @MainActor
 final class DocumentState {
-    enum Change { case tree, scene, selection }
+    enum Change { case tree, scene, selection, model }
 
-    let model: MeshModel
+    private(set) var model: MeshModel
     private(set) var tree: [TreeItem] = []
     private(set) var groups: [PartGroup] = []
     private(set) var rigid: Set<ExplodeKey> = []
@@ -39,8 +39,15 @@ final class DocumentState {
     var explode: Float = 0 { didSet { if explode != oldValue { notify(.scene) } } }
     var explodeAxis = ExplodeAxis.auto { didSet { if explodeAxis != oldValue { notify(.scene) } } }
     var showEdges = true { didSet { notify(.scene) } }
+    var showGrid = true { didSet { notify(.scene) } }
     var xray = false { didSet { notify(.scene) } }
     var section = SectionSettings() { didSet { if section != oldValue { notify(.scene) } } }
+
+    // CAD editing session state (populated when an edit session is active)
+    var canUndo = false { didSet { notify(.scene) } }
+    var canRedo = false { didSet { notify(.scene) } }
+    var isDirty = false { didSet { notify(.scene) } }
+    var lastMeasurement: PartMeasurement? { didSet { notify(.selection) } }
 
     private var layout: ExplodeLayout
     private var observers: [(Change) -> Void] = []
@@ -62,6 +69,33 @@ final class DocumentState {
                                       flipped: UserDefaults.standard.bool(forKey: "debugSectionFlip"))
         }
         #endif
+    }
+
+    /// Replaces the geometry after a CAD edit operation, preserving view settings.
+    func applyEdit(_ result: EditResult, selectNodeId: Int? = nil) {
+        canUndo = result.canUndo
+        canRedo = result.canRedo
+        isDirty = result.isDirty
+        if let newModel = result.model {
+            model = newModel
+            groups = []
+            rigid = []
+            hidden = []
+            layout = ExplodeLayout(model: newModel, groups: [])
+            rebuildTree()
+            if let target = selectNodeId, target >= 0, target < newModel.nodes.count {
+                selection = [.node(target)]
+            } else {
+                selection = selection.filter {
+                    if case .node(let n) = $0 { return n < newModel.nodes.count }
+                    return false
+                }
+            }
+            notify(.model)
+            notify(.tree)
+            notify(.scene)
+            notify(.selection)
+        }
     }
 
     // MARK: Saved state
@@ -157,8 +191,19 @@ final class DocumentState {
 
     func sceneState(offsets: [SIMD3<Float>]) -> SceneState {
         let hiddenFlags = subtreeFlags(Set(hidden.flatMap { nodes(for: $0) }))
-        return SceneState(offsets: offsets, hidden: hiddenFlags, highlighted: subtreeFlags(selectedNodes), xray: xray,
-                          showEdges: showEdges, sectionPlane: sectionPlane(offsets: offsets, hidden: hiddenFlags))
+        let sel = selectedNodes
+        var gizmoCenter: SIMD3<Float>?
+        if !sel.isEmpty {
+            var lo = SIMD3<Float>(repeating: .infinity), hi = SIMD3<Float>(repeating: -.infinity)
+            for n in sel where n < offsets.count {
+                lo = simd_min(lo, model.nodes[n].boundsMin + offsets[n])
+                hi = simd_max(hi, model.nodes[n].boundsMax + offsets[n])
+            }
+            if lo.x.isFinite { gizmoCenter = (lo + hi) * 0.5 }
+        }
+        return SceneState(offsets: offsets, hidden: hiddenFlags, highlighted: subtreeFlags(sel), xray: xray,
+                          showEdges: showEdges, showGrid: showGrid, gizmoCenter: gizmoCenter,
+                          sectionPlane: sectionPlane(offsets: offsets, hidden: hiddenFlags))
     }
 
     /// World bounds of visible parts as currently displayed (exploded).

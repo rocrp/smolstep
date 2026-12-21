@@ -47,6 +47,27 @@ struct Camera {
         ])
     }
 
+    enum ViewPreset {
+        case top, front, right, isometric
+    }
+
+    mutating func setPreset(_ preset: ViewPreset) {
+        switch preset {
+        case .top:
+            yaw = -.pi / 2
+            pitch = .pi / 2 - 0.002
+        case .front:
+            yaw = -.pi / 2
+            pitch = 0
+        case .right:
+            yaw = 0
+            pitch = 0
+        case .isometric:
+            yaw = -.pi / 4
+            pitch = .pi / 6
+        }
+    }
+
     func projectionMatrix(aspect: Float) -> simd_float4x4 {
         let near = max(distance - sceneRadius * 3, distance * 0.01)
         let far = distance + sceneRadius * 3

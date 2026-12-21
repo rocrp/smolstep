@@ -48,26 +48,86 @@ enum MainMenu {
 
         let recent = item("Open Recent", nil)
         let recentMenu = NSMenu(title: "Open Recent")
-        // AppKit fills a submenu that contains this item with recent documents.
         recentMenu.addItem(item("Clear Menu", #selector(NSDocumentController.clearRecentDocuments(_:))))
         recent.submenu = recentMenu
+
+        let exportItem = item("Export", nil)
+        let exportMenu = NSMenu(title: "Export")
+        exportMenu.addItem(item("Export STEP…", #selector(DocumentWindowController.exportSTEP(_:))))
+        exportMenu.addItem(item("Export IGES…", #selector(DocumentWindowController.exportIGES(_:))))
+        exportMenu.addItem(item("Export STL (Binary)…", #selector(DocumentWindowController.exportSTLBinary(_:))))
+        exportMenu.addItem(item("Export STL (ASCII)…", #selector(DocumentWindowController.exportSTLASCII(_:))))
+        exportItem.submenu = exportMenu
+
         _ = submenu("File", [
+            item("New CAD Document", #selector(NSDocumentController.newDocument(_:)), "n"),
             item("Open…", #selector(NSDocumentController.openDocument(_:)), "o"),
             recent,
+            .separator(),
+            item("Save", #selector(DocumentWindowController.saveDocument(_:)), "s"),
+            item("Save As…", #selector(DocumentWindowController.saveDocumentAs(_:)), "s", [.command, .shift]),
+            exportItem,
             .separator(),
             item("Close", #selector(NSWindow.performClose(_:)), "w"),
         ])
 
         _ = submenu("Edit", [
+            item("Undo", #selector(DocumentWindowController.undoEdit(_:)), "z"),
+            item("Redo", #selector(DocumentWindowController.redoEdit(_:)), "z", [.command, .shift]),
+            .separator(),
             item("Copy", #selector(NSText.copy(_:)), "c"),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
+            .separator(),
+            item("Delete Selected Part", #selector(DocumentWindowController.deleteSelection(_:)), "\u{7f}", []),
         ])
+
+        let addPrim = item("Add Primitive", nil)
+        let addPrimMenu = NSMenu(title: "Add Primitive")
+        addPrimMenu.addItem(item("Box…", #selector(DocumentWindowController.addBox(_:))))
+        addPrimMenu.addItem(item("Cylinder…", #selector(DocumentWindowController.addCylinder(_:))))
+        addPrimMenu.addItem(item("Sphere…", #selector(DocumentWindowController.addSphere(_:))))
+        addPrimMenu.addItem(item("Cone…", #selector(DocumentWindowController.addCone(_:))))
+        addPrimMenu.addItem(item("Torus…", #selector(DocumentWindowController.addTorus(_:))))
+        addPrim.submenu = addPrimMenu
+
+        let boolItem = item("Boolean", nil)
+        let boolMenu = NSMenu(title: "Boolean")
+        boolMenu.addItem(item("Union (Fuse)", #selector(DocumentWindowController.booleanUnion(_:))))
+        boolMenu.addItem(item("Subtract (Cut)", #selector(DocumentWindowController.booleanSubtract(_:))))
+        boolMenu.addItem(item("Intersect (Common)", #selector(DocumentWindowController.booleanIntersect(_:))))
+        boolItem.submenu = boolMenu
+
+        _ = submenu("Model", [
+            addPrim,
+            .separator(),
+            boolItem,
+            .separator(),
+            item("Fillet Edges…", #selector(DocumentWindowController.filletSelection(_:))),
+            item("Chamfer Edges…", #selector(DocumentWindowController.chamferSelection(_:))),
+            item("Shell / Hollow…", #selector(DocumentWindowController.shellSelection(_:))),
+            item("Split by Z=0 Plane", #selector(DocumentWindowController.splitSelectionZ(_:))),
+            .separator(),
+            item("Duplicate", #selector(DocumentWindowController.duplicateSelection(_:)), "d"),
+            item("Mirror across X Plane", #selector(DocumentWindowController.mirrorSelectionX(_:))),
+            .separator(),
+            item("Measure Exact Volume & Area", #selector(DocumentWindowController.measureSelection(_:)), "m", [.command, .shift]),
+        ])
+
+        let viewsItem = item("Standard Views", nil)
+        let viewsMenu = NSMenu(title: "Standard Views")
+        viewsMenu.addItem(item("Top", #selector(DocumentWindowController.viewTop(_:)), "1"))
+        viewsMenu.addItem(item("Front", #selector(DocumentWindowController.viewFront(_:)), "2"))
+        viewsMenu.addItem(item("Right", #selector(DocumentWindowController.viewRight(_:)), "3"))
+        viewsMenu.addItem(item("Isometric", #selector(DocumentWindowController.viewIsometric(_:)), "4"))
+        viewsItem.submenu = viewsMenu
 
         _ = submenu("View", [
             item("Fit Model", #selector(DocumentWindowController.fitModel(_:)), "0"),
+            viewsItem,
             item("Play Explode", #selector(DocumentWindowController.playExplode(_:)), "e"),
             .separator(),
             item("Show Edges", #selector(DocumentWindowController.toggleEdges(_:)), "e", [.command, .option]),
+            item("Show Grid", #selector(DocumentWindowController.toggleGrid(_:)), "g", [.command, .control]),
             item("X-Ray", #selector(DocumentWindowController.toggleXray(_:)), "x", [.command, .option]),
             item("Section Plane", #selector(DocumentWindowController.toggleSection(_:)), "s", [.command, .option]),
             .separator(),

@@ -84,3 +84,28 @@ fragment float4 edgeFragment(EdgeOut in [[stage_in]], constant FrameUniforms& fr
     if (clipped(frame, in.world)) discard_fragment();
     return float4(frame.edgeColor.rgb, frame.edgeColor.a * node.alpha);
 }
+
+// Per-vertex colored line shader used for the Z=0 ground grid and RGB axis gizmo.
+struct ColorVertexIn {
+    packed_float3 position;
+    float4 color;
+};
+
+struct ColorOut {
+    float4 position [[position]];
+    float4 color;
+};
+
+vertex ColorOut colorVertex(uint vid [[vertex_id]],
+                            const device ColorVertexIn* vertices [[buffer(0)]],
+                            constant FrameUniforms& frame [[buffer(1)]]) {
+    ColorVertexIn v = vertices[vid];
+    ColorOut out;
+    out.position = frame.viewProjection * float4(float3(v.position), 1.0);
+    out.color = v.color;
+    return out;
+}
+
+fragment float4 colorFragment(ColorOut in [[stage_in]]) {
+    return in.color;
+}

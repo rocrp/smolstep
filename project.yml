@@ -37,13 +37,15 @@ targets:
         embed: true
       - target: SmolStepImporter
         embed: true
+      - target: SmolStepEditor
+        embed: true
       - target: SmolStepPreview
         embed: true
     entitlements:
       path: App/SmolStep.entitlements  # generated from these properties
       properties:
         com.apple.security.app-sandbox: true
-        com.apple.security.files.user-selected.read-only: true
+        com.apple.security.files.user-selected.read-write: true
         com.apple.security.application-groups: [C9FPMJGKC4.dev.rocry.smolstep]
     info:
       path: App/Info.plist
@@ -56,7 +58,7 @@ targets:
         NSHumanReadableCopyright: MIT License
         CFBundleDocumentTypes:
           - CFBundleTypeName: STEP Model
-            CFBundleTypeRole: Viewer
+            CFBundleTypeRole: Editor
             NSDocumentClass: $(PRODUCT_MODULE_NAME).StepDocument
             LSHandlerRank: Alternate
             LSItemContentTypes: [org.iso.step, com.shapr3d.step, com.shapr3d.stp, com.bambulab.step, com.macstep.step]
@@ -142,6 +144,7 @@ targets:
         OTHER_LDFLAGS: ["-lTKDESTEP", "-lTKDEIGES", "-lTKBool", "-lTKXCAF", "-lTKMesh", "-lTKVCAF", "-lTKV3d", "-lTKService", "-lTKHLR",
                         "-lTKCAF", "-lTKLCAF", "-lTKCDF", "-lTKBO", "-lTKPrim", "-lTKXSBase", "-lTKDE",
                         "-lTKShHealing", "-lTKTopAlgo", "-lTKGeomAlgo", "-lTKGeomBase", "-lTKBRep",
+                        "-lTKFillet", "-lTKOffset",
                         "-lTKG3d", "-lTKG2d", "-lTKMath", "-lTKernel", "-lz", "-framework", "AppKit", "-framework", "IOKit"]
         DEFINES_MODULE: NO
         SKIP_INSTALL: YES
@@ -172,6 +175,35 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.rocry.smolstep.importer
         PRODUCT_NAME: dev.rocry.smolstep.importer
+        LD_RUNPATH_SEARCH_PATHS: ["@loader_path/../../../../Frameworks"]
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/include"]
+  SmolStepEditor:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - path: Editor
+        excludes: ["*.entitlements", "Info.plist"]
+    dependencies:
+      - target: SmolStepCore
+        embed: false
+    entitlements:
+      path: Editor/Editor.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+    info:
+      path: Editor/Info.plist
+      properties:
+        CFBundleDisplayName: SmolStep Editor
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        XPCService:
+          ServiceType: Application
+          EnvironmentVariables:
+            MallocLargeCache: "0"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rocry.smolstep.editor
+        PRODUCT_NAME: dev.rocry.smolstep.editor
         LD_RUNPATH_SEARCH_PATHS: ["@loader_path/../../../../Frameworks"]
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core/include"]
   SmolStepPreviewImporter:

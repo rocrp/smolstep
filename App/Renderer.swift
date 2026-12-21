@@ -18,6 +18,12 @@ private struct NodeUniforms {
     var alpha: Float
 }
 
+/// Matches ColorVertexIn in Shaders.metal (32-byte stride).
+private struct ColorVertex {
+    var position: SIMD3<Float>
+    var color: SIMD4<Float>
+}
+
 /// What to draw, derived from DocumentState.
 struct SceneState: Equatable {
     var offsets: [SIMD3<Float>] = []   // world-space explode displacement per node
@@ -25,6 +31,8 @@ struct SceneState: Equatable {
     var highlighted: [Bool] = []       // per node, subtree flags already applied
     var xray = false                   // non-highlighted parts drawn transparent
     var showEdges = true
+    var showGrid = false
+    var gizmoCenter: SIMD3<Float>?
     var sectionPlane: SIMD4<Float>?    // keep dot(xyz, p) + w >= 0
 }
 
@@ -35,6 +43,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let queue: MTLCommandQueue
     private let meshPipeline: MTLRenderPipelineState
     private let edgePipeline: MTLRenderPipelineState
+    private let colorPipeline: MTLRenderPipelineState
     private let opaqueDepth: MTLDepthStencilState
     private let transparentDepth: MTLDepthStencilState
 
@@ -42,6 +51,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var vertexBuffer: MTLBuffer?
     private var indexBuffer: MTLBuffer?
     private var edgeBuffer: MTLBuffer?
+    private var gridBuffer: MTLBuffer?
+    private var gridVertexCount = 0
     private(set) var worldTransforms: [simd_float4x4] = []
 
     var camera = Camera()
@@ -89,16 +100,43 @@ final class Renderer: NSObject, MTKViewDelegate {
             return device.makeDepthStencilState(descriptor: depth)
         }
         guard let mesh = pipeline("meshVertex", "meshFragment"), let edge = pipeline("edgeVertex", "edgeFragment"),
+              let color = pipeline("colorVertex", "colorFragment"),
               let opaque = depthState(write: true), let transparent = depthState(write: false) else { return nil }
         meshPipeline = mesh
         edgePipeline = edge
+        colorPipeline = color
         opaqueDepth = opaque
         transparentDepth = transparent
         super.init()
+        buildGridBuffer(extent: 100, step: 10)
     }
 
-    func load(_ model: MeshModel) {
+    private func buildGridBuffer(extent: Float, step: Float) {
+        var verts: [ColorVertex] = []
+        let minor = SIMD4<Float>(0.72, 0.73, 0.76, 0.45)
+        let major = SIMD4<Float>(0.55, 0.57, 0.62, 0.65)
+        let xAxis = SIMD4<Float>(0.88, 0.25, 0.25, 0.85)
+        let yAxis = SIMD4<Float>(0.20, 0.70, 0.30, 0.85)
+        let count = Int(extent / step)
+        for i in -count...count {
+            let v = Float(i) * step
+            let isMajor = i % 5 == 0
+            let colY = i == 0 ? yAxis : (isMajor ? major : minor)
+            let colX = i == 0 ? xAxis : (isMajor ? major : minor)
+            verts.append(ColorVertex(position: SIMD3(v, -extent, 0), color: colY))
+            verts.append(ColorVertex(position: SIMD3(v, extent, 0), color: colY))
+            verts.append(ColorVertex(position: SIMD3(-extent, v, 0), color: colX))
+            verts.append(ColorVertex(position: SIMD3(extent, v, 0), color: colX))
+        }
+        gridVertexCount = verts.count
+        gridBuffer = verts.withUnsafeBytes {
+            device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
+        }
+    }
+
+    func load(_ model: MeshModel, preserveCamera: Bool = false) {
         guard model !== self.model else { return }
+        let wasEmpty = self.model?.nodes.isEmpty ?? true
         self.model = model
         func buffer(_ section: SmolSection, stride: Int) -> MTLBuffer? {
             guard section.count > 0 else { return nil }
@@ -112,7 +150,13 @@ final class Renderer: NSObject, MTKViewDelegate {
         indexBuffer = buffer(model.header.indices, stride: 4)
         edgeBuffer = buffer(model.header.edgeVertices, stride: 12)
         worldTransforms = model.worldTransforms()
-        camera.fit(center: model.center, radius: model.radius)
+        if !preserveCamera || wasEmpty {
+            if model.nodes.isEmpty {
+                camera.fit(center: .zero, radius: 50)
+            } else {
+                camera.fit(center: model.center, radius: model.radius)
+            }
+        }
     }
 
     /// Fits the model, including the space an explode currently takes (camera.sceneRadius).
@@ -239,8 +283,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     func draw(in view: MTKView) {
-        guard let model, let vertexBuffer, let indexBuffer,
-              let drawable = view.currentDrawable,
+        guard let drawable = view.currentDrawable,
               let pass = renderPass(for: drawable, pixelFormat: view.colorPixelFormat, clearColor: view.clearColor),
               let commands = queue.makeCommandBuffer(),
               let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
@@ -255,60 +298,89 @@ final class Renderer: NSObject, MTKViewDelegate {
             edgeColor: SIMD4(0.12, 0.12, 0.14, 1),
             sectionPlane: scene.sectionPlane ?? .zero,
             sectionColor: SIMD4(0.85, 0.45, 0.25, 1))
-        let tint = SIMD4<Float>(0.15, 0.45, 1.0, 0.45)
-        let ghost: Float = 0.18
-
-        // Opaque parts first, then X-ray ghosts over them without writing depth.
-        var opaque: [Int] = [], ghosts: [Int] = []
-        for i in model.nodes.indices where model.nodes[i].part != nil && isVisible(i) {
-            let isHighlighted = i < scene.highlighted.count && scene.highlighted[i]
-            if scene.xray && !isHighlighted { ghosts.append(i) } else { opaque.append(i) }
-        }
-
         encoder.setFrontFacing(.counterClockwise)
         encoder.setCullMode(.none)
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
 
-        func drawMeshes(_ nodes: [Int], alpha: Float) {
-            encoder.setRenderPipelineState(meshPipeline)
-            encoder.setDepthBias(1, slopeScale: 1.5, clamp: 0)  // push faces behind their edges
-            encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
-            for i in nodes {
-                let part = model.parts[model.nodes[i].part!]
-                guard part.indexCount > 0 else { continue }
-                let isHighlighted = i < scene.highlighted.count && scene.highlighted[i]
-                var uniforms = NodeUniforms(model: placement(i), tint: isHighlighted ? tint : .zero, alpha: alpha)
-                encoder.setVertexBytes(&uniforms, length: MemoryLayout<NodeUniforms>.stride, index: 2)
-                encoder.drawIndexedPrimitives(type: .triangle, indexCount: Int(part.indexCount), indexType: .uint32,
-                                              indexBuffer: indexBuffer, indexBufferOffset: Int(part.indexStart) * 4,
-                                              instanceCount: 1, baseVertex: Int(part.vertexStart), baseInstance: 0)
-            }
-        }
-        func drawEdges(_ nodes: [Int], alpha: Float) {
-            guard scene.showEdges, let edgeBuffer else { return }
-            encoder.setRenderPipelineState(edgePipeline)
+        // Subtle studio ground grid on Z=0
+        if scene.showGrid, let gridBuffer, gridVertexCount > 0 {
+            encoder.setRenderPipelineState(colorPipeline)
+            encoder.setDepthStencilState(opaqueDepth)
             encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
-            encoder.setVertexBuffer(edgeBuffer, offset: 0, index: 0)
-            for i in nodes {
-                let part = model.parts[model.nodes[i].part!]
-                guard part.edgeVertexCount > 0 else { continue }
-                var uniforms = NodeUniforms(model: placement(i), tint: .zero, alpha: alpha)
-                encoder.setVertexBytes(&uniforms, length: MemoryLayout<NodeUniforms>.stride, index: 2)
-                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<NodeUniforms>.stride, index: 2)
-                encoder.drawPrimitives(type: .line, vertexStart: Int(part.edgeVertexStart),
-                                       vertexCount: Int(part.edgeVertexCount))
+            encoder.setVertexBuffer(gridBuffer, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: gridVertexCount)
+        }
+
+        if let model, let vertexBuffer, let indexBuffer {
+            let tint = SIMD4<Float>(0.15, 0.45, 1.0, 0.45)
+            let ghost: Float = 0.18
+
+            // Opaque parts first, then X-ray ghosts over them without writing depth.
+            var opaque: [Int] = [], ghosts: [Int] = []
+            for i in model.nodes.indices where model.nodes[i].part != nil && isVisible(i) {
+                let isHighlighted = i < scene.highlighted.count && scene.highlighted[i]
+                if scene.xray && !isHighlighted { ghosts.append(i) } else { opaque.append(i) }
+            }
+
+            func drawMeshes(_ nodes: [Int], alpha: Float) {
+                encoder.setRenderPipelineState(meshPipeline)
+                encoder.setDepthBias(1, slopeScale: 1.5, clamp: 0)  // push faces behind their edges
+                encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
+                for i in nodes {
+                    let part = model.parts[model.nodes[i].part!]
+                    guard part.indexCount > 0 else { continue }
+                    let isHighlighted = i < scene.highlighted.count && scene.highlighted[i]
+                    var uniforms = NodeUniforms(model: placement(i), tint: isHighlighted ? tint : .zero, alpha: alpha)
+                    encoder.setVertexBytes(&uniforms, length: MemoryLayout<NodeUniforms>.stride, index: 2)
+                    encoder.drawIndexedPrimitives(type: .triangle, indexCount: Int(part.indexCount), indexType: .uint32,
+                                                  indexBuffer: indexBuffer, indexBufferOffset: Int(part.indexStart) * 4,
+                                                  instanceCount: 1, baseVertex: Int(part.vertexStart), baseInstance: 0)
+                }
+            }
+            func drawEdges(_ nodes: [Int], alpha: Float) {
+                guard scene.showEdges, let edgeBuffer else { return }
+                encoder.setRenderPipelineState(edgePipeline)
+                encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
+                encoder.setVertexBuffer(edgeBuffer, offset: 0, index: 0)
+                for i in nodes {
+                    let part = model.parts[model.nodes[i].part!]
+                    guard part.edgeVertexCount > 0 else { continue }
+                    var uniforms = NodeUniforms(model: placement(i), tint: .zero, alpha: alpha)
+                    encoder.setVertexBytes(&uniforms, length: MemoryLayout<NodeUniforms>.stride, index: 2)
+                    encoder.setFragmentBytes(&uniforms, length: MemoryLayout<NodeUniforms>.stride, index: 2)
+                    encoder.drawPrimitives(type: .line, vertexStart: Int(part.edgeVertexStart),
+                                           vertexCount: Int(part.edgeVertexCount))
+                }
+            }
+
+            encoder.setDepthStencilState(opaqueDepth)
+            drawMeshes(opaque, alpha: 1)
+            drawEdges(opaque, alpha: 1)
+            if !ghosts.isEmpty {
+                encoder.setDepthStencilState(transparentDepth)
+                drawMeshes(ghosts, alpha: ghost)
+                drawEdges(ghosts, alpha: 0.35)
             }
         }
 
-        encoder.setDepthStencilState(opaqueDepth)
-        drawMeshes(opaque, alpha: 1)
-        drawEdges(opaque, alpha: 1)
-        if !ghosts.isEmpty {
+        // RGB axis gizmo at the selection center (drawn on top with depth test disabled via transparentDepth or always).
+        if let center = scene.gizmoCenter {
+            let len = max(camera.distance * 0.14, 1.0)
+            let gizmo: [ColorVertex] = [
+                ColorVertex(position: center, color: SIMD4(0.92, 0.22, 0.22, 1)),
+                ColorVertex(position: center + SIMD3(len, 0, 0), color: SIMD4(0.92, 0.22, 0.22, 1)),
+                ColorVertex(position: center, color: SIMD4(0.18, 0.78, 0.28, 1)),
+                ColorVertex(position: center + SIMD3(0, len, 0), color: SIMD4(0.18, 0.78, 0.28, 1)),
+                ColorVertex(position: center, color: SIMD4(0.20, 0.48, 0.96, 1)),
+                ColorVertex(position: center + SIMD3(0, 0, len), color: SIMD4(0.20, 0.48, 0.96, 1)),
+            ]
+            encoder.setRenderPipelineState(colorPipeline)
             encoder.setDepthStencilState(transparentDepth)
-            drawMeshes(ghosts, alpha: ghost)
-            drawEdges(ghosts, alpha: 0.35)
+            encoder.setVertexBytes(gizmo, length: gizmo.count * MemoryLayout<ColorVertex>.stride, index: 0)
+            encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: gizmo.count)
         }
+
         encoder.endEncoding()
         commands.present(drawable)
         commands.commit()

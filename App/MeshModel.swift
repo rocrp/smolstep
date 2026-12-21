@@ -101,4 +101,29 @@ final class MeshModel: Sendable {
             }
         }
     }
+
+    /// Creates an empty in-memory model for a brand-new blank CAD document.
+    static func empty() -> MeshModel {
+        let temp = FileManager.default.temporaryDirectory.appending(path: "empty-\(UUID().uuidString).smolblob")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        var header = SmolBlobHeader()
+        withUnsafeMutableBytes(of: &header.magic) { dst in
+            let bytes = Array("SMOLSTP\0".utf8)
+            for i in 0..<bytes.count { dst[i] = bytes[i] }
+        }
+        header.version = SMOL_BLOB_VERSION
+        let offset = UInt64((MemoryLayout<SmolBlobHeader>.size + 15) & ~15)
+        header.nodes = SmolSection(offset: offset, count: 0)
+        header.parts = SmolSection(offset: offset, count: 0)
+        header.vertices = SmolSection(offset: offset, count: 0)
+        header.indices = SmolSection(offset: offset, count: 0)
+        header.edgeVertices = SmolSection(offset: offset, count: 0)
+        header.strings = SmolSection(offset: offset, count: 0)
+        var data = Data(count: Int(offset))
+        withUnsafeBytes(of: &header) { src in
+            data.replaceSubrange(0..<src.count, with: src)
+        }
+        try! data.write(to: temp)
+        return try! MeshModel(contentsOf: temp)
+    }
 }
