@@ -57,6 +57,7 @@ enum MainMenu {
         exportMenu.addItem(item("Export IGES…", #selector(DocumentWindowController.exportIGES(_:))))
         exportMenu.addItem(item("Export STL (Binary)…", #selector(DocumentWindowController.exportSTLBinary(_:))))
         exportMenu.addItem(item("Export STL (ASCII)…", #selector(DocumentWindowController.exportSTLASCII(_:))))
+        exportMenu.addItem(item("Export OBJ…", #selector(DocumentWindowController.exportOBJ(_:))))
         exportItem.submenu = exportMenu
 
         _ = submenu("File", [

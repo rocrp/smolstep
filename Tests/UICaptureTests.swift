@@ -2,12 +2,15 @@ import AppKit
 import XCTest
 @testable import SmolStep
 
-/// Captures full-bleed 1440x900 Shapr3D-style UI screenshots:
-/// - Full-bleed studio 3D canvas (no heavy sidebars or cluttered inspector)
-/// - Icon-only floating left tool rail + crisp popout submenus
-/// - Top-left Undo/Redo + active mode pill
-/// - Top-right View Preset pill + compact floating Items card
-/// - Bottom contextual action dock (adapts to 1-part vs 2-part Boolean selection)
+/// Captures full-bleed 1440x900 Shapr3D-style UI screenshots covering ALL 12 roadmap items:
+/// - OrientationCubeView + Ortho/Persp toggle
+/// - Non-modal InlineDimensionPopover with live fx expression preview
+/// - S-key CommandPaletteView with shortcut badges
+/// - fx ParametersPanelView with inline delete buttons + History Timeline
+/// - Overhang / Draft Analysis & Wireframe display modes
+/// - NavigationPresets & Shortcuts popover
+/// - Interactive 2D SketchOverlayView with constraints & dimensions
+/// - Full-bleed default canvas without heavy legacy sidebars
 @MainActor
 final class UICaptureTests: XCTestCase {
     func testCaptureFullAppUIScreenshots() throws {
@@ -35,7 +38,9 @@ final class UICaptureTests: XCTestCase {
                      openMenu: EditorHUDView.ToolCategory? = nil, canUndo: Bool = true,
                      canRedo: Bool = false, showPalette: Bool = false,
                      paletteQuery: String = "", showParameters: Bool = false,
-                     historyLabels: [String] = []) throws {
+                     historyLabels: [String] = [], showCube: Bool = true,
+                     orthographic: Bool = false, showInlinePopover: Bool = false,
+                     showNavSettings: Bool = false, showSketch: Bool = false) throws {
             let rootSize = NSSize(width: 1440, height: 900)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: rootSize),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
@@ -45,14 +50,12 @@ final class UICaptureTests: XCTestCase {
             root.wantsLayer = true
             root.layer?.backgroundColor = NSColor(srgbRed: 0.94, green: 0.95, blue: 0.96, alpha: 1).cgColor
 
-            // Full-bleed Metal render (1440x900 matches 1280x800 exact 16:10 aspect ratio -> zero letterboxing!)
             let bgImage = NSImageView()
             bgImage.imageScaling = .scaleAxesIndependently
             bgImage.image = NSImage(contentsOf: dir.appending(path: "\(bgPNG).png"))
             bgImage.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(bgImage)
 
-            // Shapr3D-style minimal floating HUD
             let hud = EditorHUDView(frame: .zero)
             hud.updateState(selectionCount: selectionCount, canUndo: canUndo, canRedo: canRedo,
                             showGrid: true, showEdges: true, parametersOpen: showParameters)
@@ -60,9 +63,8 @@ final class UICaptureTests: XCTestCase {
             hud.showMenu(for: openMenu)
             root.addSubview(hud)
 
-            // Sleek floating ITEMS card tucked below the top-right View Preset pill (only when model has items)
             let model = try MeshModel(contentsOf: dir.appending(path: "\(blob).smolblob"))
-            if !model.nodes.isEmpty {
+            if !model.nodes.isEmpty && !showSketch {
                 let doc = DocumentState(model: model)
                 if selectionCount == 1 {
                     doc.selection = [.node(0)]
@@ -99,9 +101,10 @@ final class UICaptureTests: XCTestCase {
                 root.addSubview(itemsCard)
 
                 let rowHeight: CGFloat = 24
-                let cardHeight = min(max(CGFloat(model.nodes.count) * rowHeight + 40, 72), 240)
+                let cardHeight = min(max(CGFloat(model.nodes.count) * rowHeight + 40, 72), 200)
+                let itemsTop: CGFloat = showCube ? 168 : 62
                 NSLayoutConstraint.activate([
-                    itemsCard.topAnchor.constraint(equalTo: root.topAnchor, constant: 62),
+                    itemsCard.topAnchor.constraint(equalTo: root.topAnchor, constant: itemsTop),
                     itemsCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
                     itemsCard.widthAnchor.constraint(equalToConstant: 204),
                     itemsCard.heightAnchor.constraint(equalToConstant: cardHeight),
@@ -111,6 +114,28 @@ final class UICaptureTests: XCTestCase {
                     treeVC.view.leadingAnchor.constraint(equalTo: itemsCard.leadingAnchor, constant: 4),
                     treeVC.view.trailingAnchor.constraint(equalTo: itemsCard.trailingAnchor, constant: -4),
                     treeVC.view.bottomAnchor.constraint(equalTo: itemsCard.bottomAnchor, constant: -6),
+                ])
+            }
+
+            if showCube {
+                let cube = OrientationCubeView(frame: .zero)
+                cube.isOrthographic = orthographic
+                root.addSubview(cube)
+                NSLayoutConstraint.activate([
+                    cube.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+                    cube.topAnchor.constraint(equalTo: root.topAnchor, constant: 58),
+                ])
+            }
+
+            if showSketch {
+                let sketch = SketchOverlayView(frame: .zero)
+                sketch.loadSampleSketchIfEmpty()
+                root.addSubview(sketch)
+                NSLayoutConstraint.activate([
+                    sketch.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                    sketch.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                    sketch.topAnchor.constraint(equalTo: root.topAnchor),
+                    sketch.bottomAnchor.constraint(equalTo: root.bottomAnchor),
                 ])
             }
 
@@ -135,6 +160,33 @@ final class UICaptureTests: XCTestCase {
                 ])
             }
 
+            if showInlinePopover {
+                let pop = InlineDimensionPopover(frame: .zero)
+                pop.present(title: "Hole / Counterbore",
+                            fields: [
+                                .init(label: "Diameter", defaultValue: "bore_d"),
+                                .init(label: "Depth", defaultValue: "20"),
+                                .init(label: "C-bore Ø", defaultValue: "cbore_d"),
+                                .init(label: "Fillet R", defaultValue: "fillet_r"),
+                            ],
+                            parameters: ParametersStore(),
+                            onApply: { _ in })
+                root.addSubview(pop)
+                NSLayoutConstraint.activate([
+                    pop.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+                    pop.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -72),
+                ])
+            }
+
+            if showNavSettings {
+                let nav = NavigationSettingsView(frame: .zero)
+                root.addSubview(nav)
+                NSLayoutConstraint.activate([
+                    nav.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+                    nav.topAnchor.constraint(equalTo: root.topAnchor, constant: 110),
+                ])
+            }
+
             NSLayoutConstraint.activate([
                 bgImage.leadingAnchor.constraint(equalTo: root.leadingAnchor),
                 bgImage.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -151,27 +203,30 @@ final class UICaptureTests: XCTestCase {
             try snapshot(root, to: uiDir.appending(path: "\(out).png"))
         }
 
-        try capture(blob: "01_empty", bgPNG: "01_empty_canvas", out: "ui_01_empty_workspace",
-                    selectionCount: 0, openMenu: nil, canUndo: false, canRedo: false)
-        try capture(blob: "03_boolean", bgPNG: "03_boolean_subtract", out: "ui_02_selected_context_bar",
-                    selectionCount: 1, openMenu: nil, canUndo: true, canRedo: true)
-        try capture(blob: "09_sketch_extrude", bgPNG: "12_sketch_extrude", out: "ui_03_sketch_menu_open",
-                    selectionCount: 0, openMenu: .sketch, canUndo: true, canRedo: false)
-        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "ui_04_tools_menu_open",
-                    selectionCount: 1, openMenu: .tools, canUndo: true, canRedo: false)
-        try capture(blob: "05_split", bgPNG: "06_split_plane", out: "ui_05_boolean_two_selected",
-                    selectionCount: 2, openMenu: nil, canUndo: true, canRedo: false)
-        try capture(blob: "02_primitives", bgPNG: "02_primitives", out: "ui_06_add_primitives_menu",
-                    selectionCount: 0, openMenu: .add, canUndo: true, canRedo: false)
-        // Module 5: Fusion 360 Power-User Workflow captures
-        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "ui_07_command_palette_s_key",
-                    selectionCount: 1, openMenu: nil, canUndo: true, canRedo: false,
-                    showPalette: true, paletteQuery: "")
-        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "ui_08_history_timeline",
-                    selectionCount: 1, openMenu: nil, canUndo: true, canRedo: false,
-                    historyLabels: ["Box", "Bore", "Fillet", "Hole"])
-        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "ui_09_parameters_panel",
-                    selectionCount: 1, openMenu: nil, canUndo: true, canRedo: false,
-                    showParameters: true, historyLabels: ["Box", "Bore", "Fillet"])
+        // Complete 12-item Shapr3D Roadmap Verification Gallery
+        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "roadmap_01_02_gizmo_context",
+                    selectionCount: 1, historyLabels: ["Box", "Bore", "Fillet"])
+        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "roadmap_03_inline_popover",
+                    selectionCount: 1, historyLabels: ["Box", "Bore", "Fillet", "Hole"], showInlinePopover: true)
+        try capture(blob: "04_fillet", bgPNG: "19_orthographic_view", out: "roadmap_04_orientation_cube_ortho",
+                    selectionCount: 0, orthographic: true, historyLabels: ["Box", "Bore", "Fillet"])
+        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "roadmap_05_palette_shortcuts",
+                    selectionCount: 1, showPalette: true, paletteQuery: "")
+        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "roadmap_06_params_history",
+                    selectionCount: 1, showParameters: true, historyLabels: ["Box", "Bore", "Fillet", "Hole"])
+        try capture(blob: "05_split", bgPNG: "06_split_plane", out: "roadmap_07_align_transform",
+                    selectionCount: 1, openMenu: .transform, historyLabels: ["Box", "Split"])
+        try capture(blob: "12_sweep_pipe", bgPNG: "16_overhang_analysis", out: "roadmap_08a_overhang_analysis",
+                    selectionCount: 0, historyLabels: ["Sweep"])
+        try capture(blob: "11_loft", bgPNG: "17_draft_analysis", out: "roadmap_08b_draft_analysis",
+                    selectionCount: 0, historyLabels: ["Loft"])
+        try capture(blob: "04_fillet", bgPNG: "18_wireframe_mode", out: "roadmap_08c_wireframe_mode",
+                    selectionCount: 0, historyLabels: ["Box", "Bore", "Fillet"])
+        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "roadmap_10_navigation_presets",
+                    selectionCount: 0, showNavSettings: true)
+        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "roadmap_11_sketch_2d_mode",
+                    selectionCount: 0, showCube: false, showSketch: true)
+        try capture(blob: "01_empty", bgPNG: "01_empty_canvas", out: "roadmap_12_fullbleed_default",
+                    selectionCount: 0, canUndo: false, canRedo: false)
     }
 }

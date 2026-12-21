@@ -8,6 +8,7 @@ struct Camera {
     var pitch: Float = .pi / 6      // above the XY plane
     var fieldOfView: Float = .pi / 5
     var sceneRadius: Float = 50
+    var isOrthographic: Bool = false
 
     mutating func fit(center: SIMD3<Float>, radius: Float) {
         target = center
@@ -47,8 +48,8 @@ struct Camera {
         ])
     }
 
-    enum ViewPreset {
-        case top, front, right, isometric
+    enum ViewPreset: String, CaseIterable {
+        case top, bottom, front, back, right, left, isometric
     }
 
     mutating func setPreset(_ preset: ViewPreset) {
@@ -56,11 +57,20 @@ struct Camera {
         case .top:
             yaw = -.pi / 2
             pitch = .pi / 2 - 0.002
+        case .bottom:
+            yaw = -.pi / 2
+            pitch = -.pi / 2 + 0.002
         case .front:
             yaw = -.pi / 2
             pitch = 0
+        case .back:
+            yaw = .pi / 2
+            pitch = 0
         case .right:
             yaw = 0
+            pitch = 0
+        case .left:
+            yaw = .pi
             pitch = 0
         case .isometric:
             yaw = -.pi / 4
@@ -71,7 +81,19 @@ struct Camera {
     func projectionMatrix(aspect: Float) -> simd_float4x4 {
         let near = max(distance - sceneRadius * 3, distance * 0.01)
         let far = distance + sceneRadius * 3
-        let y = 1 / tan(fieldOfView / 2), x = y / max(aspect, 0.01)
+        let safeAspect = max(aspect, 0.01)
+        if isOrthographic {
+            let halfH = max(distance * tan(fieldOfView / 2), 0.1)
+            let halfW = halfH * safeAspect
+            let z = 1 / (near - far)
+            return simd_float4x4(rows: [
+                SIMD4(1 / halfW, 0, 0, 0),
+                SIMD4(0, 1 / halfH, 0, 0),
+                SIMD4(0, 0, z, z * near),
+                SIMD4(0, 0, 0, 1),
+            ])
+        }
+        let y = 1 / tan(fieldOfView / 2), x = y / safeAspect
         let z = far / (near - far)
         return simd_float4x4(rows: [
             SIMD4(x, 0, 0, 0),

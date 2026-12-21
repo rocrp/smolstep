@@ -6,6 +6,7 @@ final class ParametersPanelView: NSVisualEffectView {
     var onAddParameter: (() -> Void)?
     var onClose: (() -> Void)?
     var onEditParameter: ((String, String) -> Void)?
+    var onDeleteParameter: ((String) -> Void)?
 
     private let accent = NSColor(srgbRed: 0.0, green: 0.44, blue: 0.89, alpha: 1.0)
     private let rowsStack = NSStackView()
@@ -156,17 +157,30 @@ final class ParametersPanelView: NSVisualEffectView {
                                    size: 11.5, weight: .medium, mono: true)
             val.alignment = .right
 
+            let del = NSButton(title: "", target: self, action: #selector(deleteRowClicked(_:)))
+            del.identifier = NSUserInterfaceItemIdentifier(p.name)
+            del.isBordered = false
+            del.image = NSImage(systemSymbolName: "minus.circle", accessibilityDescription: "Delete parameter")?
+                .withSymbolConfiguration(.init(pointSize: 10.5, weight: .regular))
+            del.contentTintColor = .tertiaryLabelColor
+            del.toolTip = "Delete \(p.name)"
+            del.translatesAutoresizingMaskIntoConstraints = false
+
             row.addSubview(name)
             row.addSubview(expr)
             row.addSubview(val)
+            row.addSubview(del)
             NSLayoutConstraint.activate([
                 row.heightAnchor.constraint(equalToConstant: 26),
                 name.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 8),
                 name.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                name.widthAnchor.constraint(equalToConstant: 76),
+                name.widthAnchor.constraint(equalToConstant: 72),
                 expr.leadingAnchor.constraint(equalTo: name.trailingAnchor, constant: 6),
                 expr.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                val.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
+                del.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -6),
+                del.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+                del.widthAnchor.constraint(equalToConstant: 16),
+                val.trailingAnchor.constraint(equalTo: del.leadingAnchor, constant: -6),
                 val.centerYAnchor.constraint(equalTo: row.centerYAnchor),
             ])
             rowsStack.addArrangedSubview(row)
@@ -185,4 +199,7 @@ final class ParametersPanelView: NSVisualEffectView {
 
     @objc private func addClicked() { onAddParameter?() }
     @objc private func closeClicked() { onClose?() }
+    @objc private func deleteRowClicked(_ sender: NSButton) {
+        if let name = sender.identifier?.rawValue { onDeleteParameter?(name) }
+    }
 }

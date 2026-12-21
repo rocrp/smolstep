@@ -25,17 +25,20 @@ final class DemoRenderTests: XCTestCase {
         func shot(_ blob: String, out: String, yaw: Float = -.pi / 4, pitch: Float = .pi / 5.5,
                   selectFirst: Bool = false, showGrid: Bool = true, xray: Bool = false,
                   section: SectionSettings = SectionSettings(), explode: Float = 0,
-                  preset: Camera.ViewPreset? = nil, distanceScale: Float = 1.0) throws {
+                  preset: Camera.ViewPreset? = nil, distanceScale: Float = 1.0,
+                  displayMode: DisplayMode = .shadedWithEdges, orthographic: Bool = false) throws {
             let model = try loadModel(blob)
             let state = DocumentState(model: model)
             state.showGrid = showGrid
             state.xray = xray
             state.section = section
             state.explode = explode
+            state.displayMode = displayMode
             if selectFirst && !model.nodes.isEmpty {
                 state.selection = [.node(0)]
             }
             renderer.load(model, preserveCamera: false)
+            renderer.camera.isOrthographic = orthographic
             if let preset {
                 renderer.camera.setPreset(preset)
             } else {
@@ -54,7 +57,7 @@ final class DemoRenderTests: XCTestCase {
             try renderer.renderToPNG(width: 1280, height: 800, to: dir.appending(path: "\(out).png"))
         }
 
-        // 10 feature screenshots
+        // Core feature screenshots
         try shot("01_empty", out: "01_empty_canvas", distanceScale: 1.0)
         try shot("02_primitives", out: "02_primitives", yaw: -.pi / 3.4, pitch: .pi / 5.2, distanceScale: 1.05)
         try shot("03_boolean", out: "03_boolean_subtract", yaw: -.pi / 4.2, pitch: .pi / 4.6, selectFirst: true, distanceScale: 1.1)
@@ -74,10 +77,18 @@ final class DemoRenderTests: XCTestCase {
         }
         if FileManager.default.fileExists(atPath: dir.appending(path: "11_loft.smolblob").path) {
             try shot("11_loft", out: "14_loft_transition", yaw: -.pi / 3.6, pitch: .pi / 5.4, distanceScale: 1.1)
+            try shot("11_loft", out: "17_draft_analysis", yaw: -.pi / 3.6, pitch: .pi / 5.4, distanceScale: 1.1,
+                     displayMode: .draftAnalysis)
         }
         if FileManager.default.fileExists(atPath: dir.appending(path: "12_sweep_pipe.smolblob").path) {
             try shot("12_sweep_pipe", out: "15_sweep_pipe", yaw: -.pi / 3.8, pitch: .pi / 5.2, distanceScale: 1.1)
+            try shot("12_sweep_pipe", out: "16_overhang_analysis", yaw: -.pi / 3.8, pitch: .pi / 5.2, distanceScale: 1.1,
+                     displayMode: .overhangAnalysis)
         }
+        try shot("04_fillet", out: "18_wireframe_mode", yaw: -.pi / 3.8, pitch: .pi / 4.8, distanceScale: 1.05,
+                 displayMode: .wireframe)
+        try shot("04_fillet", out: "19_orthographic_view", yaw: -.pi / 3.8, pitch: .pi / 4.8, distanceScale: 1.05,
+                 orthographic: true)
         if FileManager.default.fileExists(atPath: dir.appending(path: "08_fixture.smolblob").path) {
             try shot("08_fixture", out: "10_step_assembly_exploded", yaw: -.pi / 3.6, pitch: .pi / 5.2,
                      showGrid: false, explode: 0.65, distanceScale: 1.08)
@@ -88,10 +99,11 @@ final class DemoRenderTests: XCTestCase {
         var frameIndex = 0
         func renderOrbit(blob: String, frames: Int, yawStart: Float, yawSpan: Float, pitch: Float,
                          explodeFrom: Float = 0, explodeTo: Float = 0, showGrid: Bool = true,
-                         selectFirst: Bool = false) throws {
+                         selectFirst: Bool = false, displayMode: DisplayMode = .shadedWithEdges) throws {
             let model = try loadModel(blob)
             let state = DocumentState(model: model)
             state.showGrid = showGrid
+            state.displayMode = displayMode
             if selectFirst && !model.nodes.isEmpty { state.selection = [.node(0)] }
             renderer.load(model, preserveCamera: false)
             for i in 0..<frames {
@@ -124,10 +136,13 @@ final class DemoRenderTests: XCTestCase {
         }
         if FileManager.default.fileExists(atPath: dir.appending(path: "11_loft.smolblob").path) {
             try renderOrbit(blob: "11_loft", frames: 14, yawStart: -0.9, yawSpan: 1.0, pitch: 0.55)
+            try renderOrbit(blob: "11_loft", frames: 14, yawStart: -0.9, yawSpan: 1.0, pitch: 0.55, displayMode: .draftAnalysis)
         }
         if FileManager.default.fileExists(atPath: dir.appending(path: "12_sweep_pipe.smolblob").path) {
             try renderOrbit(blob: "12_sweep_pipe", frames: 14, yawStart: -1.0, yawSpan: 1.0, pitch: 0.55)
+            try renderOrbit(blob: "12_sweep_pipe", frames: 14, yawStart: -1.0, yawSpan: 1.0, pitch: 0.55, displayMode: .overhangAnalysis)
         }
+        try renderOrbit(blob: "04_fillet", frames: 12, yawStart: -0.8, yawSpan: 0.7, pitch: 0.56, displayMode: .wireframe)
         if FileManager.default.fileExists(atPath: dir.appending(path: "08_fixture.smolblob").path) {
             try renderOrbit(blob: "08_fixture", frames: 20, yawStart: -1.0, yawSpan: 1.1, pitch: 0.58,
                             explodeFrom: 0.0, explodeTo: 0.75, showGrid: false)

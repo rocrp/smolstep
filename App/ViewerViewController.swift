@@ -22,7 +22,13 @@ final class ViewerViewController: NSViewController {
     let hud = EditorHUDView(frame: .zero)
     let commandPalette = CommandPaletteView(frame: .zero)
     let parametersPanel = ParametersPanelView(frame: .zero)
+    let orientationCube = OrientationCubeView(frame: .zero)
+    let inlinePopover = InlineDimensionPopover(frame: .zero)
+    let navSettings = NavigationSettingsView(frame: .zero)
+    let sketchOverlay = SketchOverlayView(frame: .zero)
     var onAddParameter: (() -> Void)?
+    var onDeleteParameter: ((String) -> Void)?
+    var onSketchExtrude: ((SketchOverlayView.SketchTool, CGSize) -> Void)?
     private let metalView = ViewerMTKView(frame: .zero, device: nil)
     private var renderer: Renderer?
     private let status = NSStackView()
@@ -44,6 +50,21 @@ final class ViewerViewController: NSViewController {
         hud.onAction = onHUDAction
         root.addSubview(hud)
 
+        orientationCube.onSelectPreset = { [weak self] preset in self?.setViewPreset(preset) }
+        orientationCube.onOrbitDelta = { [weak self] dx, dy in
+            guard let self, let renderer = self.renderer else { return }
+            renderer.camera.orbit(dx: dx, dy: dy)
+            self.orientationCube.sync(with: renderer.camera)
+            self.metalView.needsDisplay = true
+        }
+        orientationCube.onToggleOrthographic = { [weak self] in self?.toggleOrthographic() }
+        root.addSubview(orientationCube)
+
+        sketchOverlay.isHidden = true
+        sketchOverlay.onFinishExtrude = { [weak self] tool, size in self?.onSketchExtrude?(tool, size) }
+        sketchOverlay.onExit = { [weak self] in self?.sketchOverlay.isHidden = true }
+        root.addSubview(sketchOverlay)
+
         commandPalette.isHidden = true
         commandPalette.onSelect = { [weak self] id in self?.onHUDAction?(id) }
         commandPalette.onDismiss = { [weak self] in self?.commandPalette.isHidden = true }
@@ -51,11 +72,19 @@ final class ViewerViewController: NSViewController {
 
         parametersPanel.isHidden = true
         parametersPanel.onAddParameter = { [weak self] in self?.onAddParameter?() }
+        parametersPanel.onDeleteParameter = { [weak self] name in self?.onDeleteParameter?(name) }
         parametersPanel.onClose = { [weak self] in
             self?.parametersPanel.isHidden = true
             self?.refreshHUDState()
         }
         root.addSubview(parametersPanel)
+
+        inlinePopover.isHidden = true
+        root.addSubview(inlinePopover)
+
+        navSettings.isHidden = true
+        navSettings.onClose = { [weak self] in self?.navSettings.isHidden = true }
+        root.addSubview(navSettings)
 
         spinner.style = .spinning
         statusLabel.alignment = .center
@@ -87,10 +116,20 @@ final class ViewerViewController: NSViewController {
             hud.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             hud.topAnchor.constraint(equalTo: root.topAnchor),
             hud.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            sketchOverlay.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            sketchOverlay.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            sketchOverlay.topAnchor.constraint(equalTo: root.topAnchor),
+            sketchOverlay.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            orientationCube.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+            orientationCube.topAnchor.constraint(equalTo: root.topAnchor, constant: 60),
             commandPalette.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             commandPalette.topAnchor.constraint(equalTo: root.topAnchor, constant: 120),
             parametersPanel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 76),
             parametersPanel.topAnchor.constraint(equalTo: root.topAnchor, constant: 62),
+            inlinePopover.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            inlinePopover.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -72),
+            navSettings.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            navSettings.topAnchor.constraint(equalTo: root.topAnchor, constant: 96),
             status.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             status.centerYAnchor.constraint(equalTo: root.centerYAnchor),
             status.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
@@ -119,8 +158,25 @@ final class ViewerViewController: NSViewController {
         refreshHUDState()
     }
 
+    func toggleSketchMode() {
+        sketchOverlay.isHidden.toggle()
+        if !sketchOverlay.isHidden { sketchOverlay.loadSampleSketchIfEmpty() }
+    }
+
+    func toggleNavigationSettings() {
+        navSettings.isHidden.toggle()
+    }
+
+    func toggleOrthographic() {
+        guard let renderer else { return }
+        renderer.camera.isOrthographic.toggle()
+        orientationCube.sync(with: renderer.camera)
+        metalView.needsDisplay = true
+    }
+
     private func refreshHUDState() {
         guard let document else { return }
+        if let renderer { orientationCube.sync(with: renderer.camera) }
         hud.updateState(selectionCount: document.selectedNodes.count,
                         canUndo: document.canUndo,
                         canRedo: document.canRedo,

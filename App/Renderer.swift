@@ -25,6 +25,14 @@ private struct ColorVertex {
 }
 
 /// What to draw, derived from DocumentState.
+enum DisplayMode: Int, Equatable, CaseIterable {
+    case shadedWithEdges = 0
+    case shaded = 1
+    case wireframe = 2
+    case overhangAnalysis = 3
+    case draftAnalysis = 4
+}
+
 struct SceneState: Equatable {
     var offsets: [SIMD3<Float>] = []   // world-space explode displacement per node
     var hidden: [Bool] = []            // per node, subtree flags already applied
@@ -32,6 +40,7 @@ struct SceneState: Equatable {
     var xray = false                   // non-highlighted parts drawn transparent
     var showEdges = true
     var showGrid = false
+    var displayMode: DisplayMode = .shadedWithEdges
     var gizmoCenter: SIMD3<Float>?
     var sectionPlane: SIMD4<Float>?    // keep dot(xyz, p) + w >= 0
 }
@@ -293,13 +302,18 @@ final class Renderer: NSObject, MTKViewDelegate {
     private func encodeScene(into encoder: MTLRenderCommandEncoder, width: Int, height: Int) {
         let aspect = Float(width) / Float(max(height, 1))
         let light = simd_normalize(-camera.forward + camera.upVector * 0.4 + camera.rightVector * 0.25)
+        let analysisMode: Float = switch scene.displayMode {
+        case .overhangAnalysis: 1
+        case .draftAnalysis: 2
+        default: 0
+        }
         var frame = FrameUniforms(
             viewProjection: camera.projectionMatrix(aspect: aspect) * camera.viewMatrix(),
             lightDirection: SIMD4(light, 0),
             defaultColor: SIMD4(0.74, 0.77, 0.81, 1),
             edgeColor: SIMD4(0.14, 0.16, 0.19, 1),
             sectionPlane: scene.sectionPlane ?? .zero,
-            sectionColor: SIMD4(0.88, 0.44, 0.24, 1))
+            sectionColor: SIMD4(0.88, 0.44, 0.24, analysisMode))
         encoder.setFrontFacing(.counterClockwise)
         encoder.setCullMode(.none)
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
@@ -326,6 +340,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
 
             func drawMeshes(_ nodes: [Int], alpha: Float) {
+                guard scene.displayMode != .wireframe else { return }
                 encoder.setRenderPipelineState(meshPipeline)
                 encoder.setDepthBias(1, slopeScale: 1.5, clamp: 0)  // push faces behind their edges
                 encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
@@ -341,7 +356,8 @@ final class Renderer: NSObject, MTKViewDelegate {
                 }
             }
             func drawEdges(_ nodes: [Int], alpha: Float) {
-                guard scene.showEdges, let edgeBuffer else { return }
+                let shouldShowEdges = (scene.displayMode == .wireframe) || (scene.showEdges && scene.displayMode != .shaded)
+                guard shouldShowEdges, let edgeBuffer else { return }
                 encoder.setRenderPipelineState(edgePipeline)
                 encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
                 encoder.setVertexBuffer(edgeBuffer, offset: 0, index: 0)

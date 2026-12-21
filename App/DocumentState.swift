@@ -38,8 +38,18 @@ final class DocumentState {
     var selection: Set<ExplodeKey> = [] { didSet { if selection != oldValue { notify(.selection) } } }
     var explode: Float = 0 { didSet { if explode != oldValue { notify(.scene) } } }
     var explodeAxis = ExplodeAxis.auto { didSet { if explodeAxis != oldValue { notify(.scene) } } }
+    enum SelectionMode: String, CaseIterable {
+        case body = "Body"
+        case face = "Face"
+        case edge = "Edge"
+    }
+
     var showEdges = true { didSet { notify(.scene) } }
     var showGrid = true { didSet { notify(.scene) } }
+    var displayMode: DisplayMode = .shadedWithEdges { didSet { notify(.scene) } }
+    var selectionMode: SelectionMode = .body { didSet { notify(.selection) } }
+    var selectedFaceIndex: Int? { didSet { notify(.selection) } }
+    var keepBooleanTool: Bool = false { didSet { notify(.scene) } }
     var xray = false { didSet { notify(.scene) } }
     var section = SectionSettings() { didSet { if section != oldValue { notify(.scene) } } }
 
@@ -48,6 +58,7 @@ final class DocumentState {
     var canRedo = false { didSet { notify(.scene) } }
     var isDirty = false { didSet { notify(.scene) } }
     var historyLabels: [String] = [] { didSet { notify(.scene) } }
+    let featureHistory = FeatureHistory()
     var lastMeasurement: PartMeasurement? { didSet { notify(.selection) } }
 
     private var layout: ExplodeLayout
@@ -203,7 +214,8 @@ final class DocumentState {
             if lo.x.isFinite { gizmoCenter = (lo + hi) * 0.5 }
         }
         return SceneState(offsets: offsets, hidden: hiddenFlags, highlighted: subtreeFlags(sel), xray: xray,
-                          showEdges: showEdges, showGrid: showGrid, gizmoCenter: gizmoCenter,
+                          showEdges: showEdges, showGrid: showGrid, displayMode: displayMode,
+                          gizmoCenter: gizmoCenter,
                           sectionPlane: sectionPlane(offsets: offsets, hidden: hiddenFlags))
     }
 

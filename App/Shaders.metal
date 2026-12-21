@@ -66,6 +66,19 @@ fragment float4 meshFragment(MeshOut in [[stage_in]], bool front [[front_facing]
     // Gentle rim/specular highlight along view-ish direction for crisp metallic/plastic curvature read
     float spec = pow(max(key, 0.0), 24.0) * 0.18;
     float shade = 0.30 + 0.14 * hemi + 0.56 * key;
+    float mode = frame.sectionColor.w;
+    if (mode > 0.5 && mode < 1.5) {
+        // 3D Print Overhang Analysis: red > 45 deg down-facing, amber 30-45 deg, neutral gray otherwise
+        float3 base = n.z < -0.707 ? float3(0.92, 0.20, 0.18)
+                    : (n.z < -0.50 ? float3(0.96, 0.62, 0.12) : float3(0.76, 0.79, 0.83));
+        return float4(base * (0.42 + 0.58 * key), in.color.a);
+    } else if (mode >= 1.5) {
+        // Draft Angle Analysis along Z pull direction
+        float absZ = abs(n.z);
+        float3 base = absZ > 0.22 ? float3(0.18, 0.72, 0.38)
+                    : (absZ > 0.08 ? float3(0.96, 0.78, 0.18) : float3(0.90, 0.28, 0.22));
+        return float4(base * (0.45 + 0.55 * key), in.color.a);
+    }
     return float4(in.color.rgb * shade + float3(spec), in.color.a);
 }
 

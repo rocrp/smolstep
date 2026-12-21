@@ -31,10 +31,12 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         let sidebar = NSSplitViewItem(sidebarWithViewController: treeController)
         sidebar.minimumThickness = 180
         sidebar.preferredThicknessFraction = 0.2
+        sidebar.isCollapsed = true
         let content = NSSplitViewItem(viewController: viewerController)
         let inspector = NSSplitViewItem(inspectorWithViewController: inspectorController)
         inspector.minimumThickness = 240
         inspector.maximumThickness = 320
+        inspector.isCollapsed = true
         splitController.splitViewItems = [sidebar, content, inspector]
         let frame = window.frame
         window.contentViewController = splitController
@@ -53,16 +55,35 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
 
         viewerController.parametersPanel.bind(to: parameters)
         viewerController.onAddParameter = { [weak self] in self?.promptAddParameter() }
+        viewerController.onDeleteParameter = { [weak self] name in self?.parameters.remove(name: name) }
+        viewerController.onSketchExtrude = { [weak self] tool, size in
+            guard let self else { return }
+            let kind: SketchKind = switch tool {
+            case .circle: .circle
+            case .slot: .slot
+            case .polygon: .polygon
+            default: .roundedRect
+            }
+            self.runEdit(label: "Sketch") {
+                try await $0.extrudeSketch(kind, params: [Double(size.width), Double(size.height), 4, 0], distance: 12)
+            }
+        }
         parameters.onChange = { [weak self] in self?.viewerController.parametersPanel.reload() }
 
-        // Fusion 360-style `S`-key shortcut to open the Command Palette when not typing in a text field.
+        // Single-key shortcuts: `S` opens Command Palette, `Space` toggles 2D Sketch Mode.
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.window else { return event }
             let mods = event.modifierFlags.intersection([.command, .control, .option])
-            if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "s" {
+            if mods.isEmpty {
                 if self.window?.firstResponder is NSTextView { return event }
-                self.viewerController.toggleCommandPalette()
-                return nil
+                if event.charactersIgnoringModifiers?.lowercased() == "s" {
+                    self.viewerController.toggleCommandPalette()
+                    return nil
+                }
+                if event.keyCode == 49 { // Space
+                    self.viewerController.toggleSketchMode()
+                    return nil
+                }
             }
             return event
         }
@@ -114,6 +135,14 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         switch id {
         case "open_palette": openCommandPalette(nil)
         case "toggle_parameters": toggleParameters(nil)
+        case "toggle_sketch": viewerController.toggleSketchMode()
+        case "toggle_ortho": viewerController.toggleOrthographic()
+        case "mode_overhang": document_?.displayMode = .overhangAnalysis
+        case "mode_draft": document_?.displayMode = .draftAnalysis
+        case "mode_wireframe": document_?.displayMode = .wireframe
+        case "mode_shaded": document_?.displayMode = .shadedWithEdges
+        case "toggle_nav_settings": viewerController.toggleNavigationSettings()
+        case "export_obj": exportOBJ(nil)
         case "add_hole": addHoleSelection(nil)
         case "undo": undoEdit(nil)
         case "redo": redoEdit(nil)
@@ -297,7 +326,10 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             do {
                 let client = try await self.ensureEditor()
                 let result = try await op(client)
-                if let label { d.historyLabels.append(label) }
+                if let label {
+                    d.featureHistory.record(label: label, opKind: label.lowercased(), targetNodeId: result.outNodeId)
+                    d.historyLabels = d.featureHistory.labels
+                }
                 d.applyEdit(result, selectNodeId: result.outNodeId)
                 self.window?.isDocumentEdited = result.isDirty
             } catch {
@@ -447,6 +479,49 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     @objc func exportSTLBinary(_ sender: Any?) { exportWithPanel(format: .stlBinary, defaultName: "model.stl", updateURL: false) }
     @objc func exportSTLASCII(_ sender: Any?) { exportWithPanel(format: .stlASCII, defaultName: "model.stl", updateURL: false) }
 
+    @objc func exportOBJ(_ sender: Any?) {
+        guard let model = document_?.model, let window else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = (fileURL?.deletingPathExtension().lastPathComponent ?? "model") + ".obj"
+        panel.canCreateDirectories = true
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let dest = panel.url else { return }
+            Task { @MainActor in
+                do {
+                    var out = "# Exported by SmolStep\n"
+                    var vOffset = 1
+                    for node in model.nodes {
+                        guard let partIdx = node.part else { continue }
+                        let part = model.parts[partIdx]
+                        out += "o \(node.name.replacingOccurrences(of: " ", with: "_"))\n"
+                        let vStart = Int(part.vertexStart)
+                        let vCount = Int(part.vertexCount)
+                        let vPtr = model.vertices.baseAddress!
+                        for i in 0..<vCount {
+                            let v = vPtr[vStart + i]
+                            out += String(format: "v %.4f %.4f %.4f\n", v.position.x, v.position.y, v.position.z)
+                        }
+                        let iStart = Int(part.indexStart)
+                        let iCount = Int(part.indexCount)
+                        let iPtr = model.indices.baseAddress!
+                        var t = 0
+                        while t + 2 < iCount {
+                            let a = Int(iPtr[iStart + t]) + vOffset
+                            let b = Int(iPtr[iStart + t + 1]) + vOffset
+                            let c = Int(iPtr[iStart + t + 2]) + vOffset
+                            out += "f \(a) \(b) \(c)\n"
+                            t += 3
+                        }
+                        vOffset += vCount
+                    }
+                    try out.write(to: dest, atomically: true, encoding: .utf8)
+                } catch {
+                    self?.showError(error)
+                }
+            }
+        }
+    }
+
     private func exportWithPanel(format: ExportFormat, defaultName: String, updateURL: Bool) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = fileURL?.lastPathComponent ?? defaultName
@@ -475,9 +550,25 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
 
     // MARK: Edit / Undo / Redo
 
-    @objc func undoEdit(_ sender: Any?) { runEdit { try await $0.undo() } }
-    @objc func redoEdit(_ sender: Any?) { runEdit { try await $0.redo() } }
-    @objc func deleteSelection(_ sender: Any?) { runOnSingleNode { client, id in try await client.delete(nodeId: id) } }
+    @objc func undoEdit(_ sender: Any?) {
+        document_?.featureHistory.didUndo()
+        document_?.historyLabels = document_?.featureHistory.labels ?? []
+        runEdit { try await $0.undo() }
+    }
+    @objc func redoEdit(_ sender: Any?) {
+        document_?.featureHistory.didRedo()
+        document_?.historyLabels = document_?.featureHistory.labels ?? []
+        runEdit { try await $0.redo() }
+    }
+    @objc func deleteSelection(_ sender: Any?) {
+        let ids = selectedNodeIds.sorted(by: >)
+        guard !ids.isEmpty else { NSSound.beep(); return }
+        runEdit(label: "Delete") { client in
+            var last = EditResult(model: nil, outNodeId: nil, canUndo: false, canRedo: false, isDirty: true)
+            for id in ids { last = try await client.delete(nodeId: id) }
+            return last
+        }
+    }
 
     // MARK: Primitives
 

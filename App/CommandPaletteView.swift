@@ -24,9 +24,17 @@ final class CommandPaletteView: NSVisualEffectView, NSTextFieldDelegate {
     private var rowViews: [NSView] = []
 
     static let allCommands: [Command] = [
-        // Module 5: Fusion 360 Power-User Tools
+        // Module 5 & Shapr3D Roadmap Tools
         Command(id: "add_hole", title: "Hole / Counterbore", category: "Modify", symbol: "circle.circle.fill", shortcut: ""),
         Command(id: "toggle_parameters", title: "Parameters (fx)", category: "Design", symbol: "function", shortcut: ""),
+        Command(id: "toggle_sketch", title: "2D Sketch Mode", category: "Sketch", symbol: "pencil.and.outline", shortcut: "Space"),
+        Command(id: "toggle_ortho", title: "Toggle Orthographic / Perspective", category: "View", symbol: "cube.transparent", shortcut: ""),
+        Command(id: "mode_overhang", title: "Overhang Analysis (3D Print)", category: "Analysis", symbol: "exclamationmark.triangle", shortcut: ""),
+        Command(id: "mode_draft", title: "Draft Angle Analysis", category: "Analysis", symbol: "angle", shortcut: ""),
+        Command(id: "mode_wireframe", title: "Wireframe Display Mode", category: "View", symbol: "grid", shortcut: ""),
+        Command(id: "mode_shaded", title: "Shaded With Edges", category: "View", symbol: "cube.fill", shortcut: ""),
+        Command(id: "toggle_nav_settings", title: "Navigation Presets & Shortcuts", category: "Prefs", symbol: "slider.horizontal.3", shortcut: ""),
+        Command(id: "export_obj", title: "Export OBJ Mesh…", category: "Export", symbol: "square.and.arrow.up", shortcut: ""),
         // Direct Solid Modeling
         Command(id: "extrude_face", title: "Extrude Face (Push/Pull)", category: "Modify", symbol: "arrow.up.to.line", shortcut: ""),
         Command(id: "fillet", title: "Fillet Edges", category: "Modify", symbol: "circle.bottomhalf.filled", shortcut: ""),
@@ -248,15 +256,35 @@ final class CommandPaletteView: NSVisualEffectView, NSTextFieldDelegate {
         b.addSubview(icon)
         b.addSubview(title)
         b.addSubview(cat)
-        NSLayoutConstraint.activate([
+        var constraints: [NSLayoutConstraint] = [
             icon.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 12),
             icon.centerYAnchor.constraint(equalTo: b.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 18),
             title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
             title.centerYAnchor.constraint(equalTo: b.centerYAnchor),
-            cat.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -12),
             cat.centerYAnchor.constraint(equalTo: b.centerYAnchor),
-        ])
+        ]
+        if !cmd.shortcut.isEmpty {
+            let key = NSTextField(labelWithString: cmd.shortcut)
+            key.font = .monospacedSystemFont(ofSize: 10, weight: .semibold)
+            key.textColor = NSColor(srgbRed: 0.42, green: 0.42, blue: 0.48, alpha: 1)
+            key.alignment = .center
+            key.wantsLayer = true
+            key.layer?.cornerRadius = 4
+            key.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.06).cgColor
+            key.translatesAutoresizingMaskIntoConstraints = false
+            b.addSubview(key)
+            constraints += [
+                key.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -10),
+                key.centerYAnchor.constraint(equalTo: b.centerYAnchor),
+                key.widthAnchor.constraint(greaterThanOrEqualToConstant: 24),
+                key.heightAnchor.constraint(equalToConstant: 17),
+                cat.trailingAnchor.constraint(equalTo: key.leadingAnchor, constant: -8),
+            ]
+        } else {
+            constraints.append(cat.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -12))
+        }
+        NSLayoutConstraint.activate(constraints)
         return b
     }
 
