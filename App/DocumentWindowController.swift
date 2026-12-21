@@ -712,7 +712,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         let center = selectedNodeCenter()
         let top = SIMD3<Double>(center.x, center.y, center.z + 20)
         runOnSingleNode(label: "Hole") { client, id in
-            try await client.addHole(nodeId: id, center: top, dir: SIMD3(0, 0, -1),
+            try await client.addHole(nodeId: id, center: top, direction: SIMD3(0, 0, -1),
                                      diameter: v[0], depth: v[1],
                                      cboreDiameter: v[2], cboreDepth: v[3])
         }
