@@ -209,7 +209,7 @@ final class UICaptureTests: XCTestCase {
         try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "roadmap_03_inline_popover",
                     selectionCount: 1, historyLabels: ["Box", "Bore", "Fillet", "Hole"], showInlinePopover: true)
         try capture(blob: "04_fillet", bgPNG: "19_orthographic_view", out: "roadmap_04_orientation_cube_ortho",
-                    selectionCount: 0, orthographic: true, historyLabels: ["Box", "Bore", "Fillet"])
+                    selectionCount: 0, historyLabels: ["Box", "Bore", "Fillet"], orthographic: true)
         try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "roadmap_05_palette_shortcuts",
                     selectionCount: 1, showPalette: true, paletteQuery: "")
         try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "roadmap_06_params_history",
