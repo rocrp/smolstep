@@ -262,6 +262,10 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 state.smartGroup()
                 state.selection = []
             }
+            if let savedParams = state.featureHistory.loadJSON(from: Self.sidecarURL(for: fileURL)) {
+                parameters.parameters = savedParams
+                state.historyLabels = state.featureHistory.labels
+            }
             state.observe { [weak self] _ in
                 guard let self else { return }
                 self.window?.isDocumentEdited = state.isDirty
@@ -339,12 +343,27 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
     }
 
-    private func runEdit(label: String? = nil, onSuccess: (@MainActor (DocumentState) -> Void)? = nil,
+    private static func sidecarURL(for modelURL: URL) -> URL {
+        modelURL.appendingPathExtension("smolstep.json")
+    }
+
+    private func saveSidecar(for modelURL: URL) {
+        guard let d = document_ else { return }
+        try? d.featureHistory.saveJSON(to: Self.sidecarURL(for: modelURL), parameters: parameters.parameters)
+    }
+
+    private func runEdit(label: String? = nil,
+                         preflight: (@MainActor (DocumentState) -> Bool)? = nil,
+                         onSuccess: (@MainActor (DocumentState) -> Void)? = nil,
                          _ op: @escaping (EditorClient) async throws -> EditResult) {
         let prev = pendingEditTask
         pendingEditTask = Task { @MainActor [weak self] in
             if let prev { await prev.value }
             guard let self, let d = self.document_ else { return }
+            if let preflight, !preflight(d) {
+                NSSound.beep()
+                return
+            }
             do {
                 let client = try await self.ensureEditor()
                 let result = try await op(client)
@@ -383,7 +402,11 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             NSSound.beep()
             return
         }
-        runEdit(label: label) { client in try await op(client, id) }
+        let hadPending = pendingEditTask != nil
+        runEdit(label: label, preflight: { [weak self] d in
+            guard let self, d.model.nodes.indices.contains(id) else { return false }
+            return !hadPending || self.selectedNodeIds.first == id
+        }) { client in try await op(client, id) }
     }
 
     private var saveTask: Task<Void, Never>?
@@ -495,6 +518,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 let format: ExportFormat = (ext == "igs" || ext == "iges") ? .iges : .step
                 try await client.export(to: url, format: format)
                 try await client.markSaved()
+                self.saveSidecar(for: url)
                 self.document_?.isDirty = false
                 self.window?.isDocumentEdited = false
                 if self.closeAfterSave {
@@ -589,6 +613,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                         self.window?.representedURL = dest
                         self.window?.title = dest.lastPathComponent
                         try await client.markSaved()
+                        self.saveSidecar(for: dest)
                         self.document_?.isDirty = false
                         self.window?.isDocumentEdited = false
                         if self.closeAfterSave {
@@ -625,6 +650,11 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         pendingEditTask = Task { @MainActor [weak self] in
             if let prev { await prev.value }
             guard let self, let d = self.document_ else { return }
+            let validIds = ids.allSatisfy { d.model.nodes.indices.contains($0) }
+            if !validIds || (prev != nil && self.selectedNodeIds.sorted(by: >) != ids) {
+                NSSound.beep()
+                return
+            }
             var last: EditResult?
             do {
                 let client = try await self.ensureEditor()
@@ -708,7 +738,13 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     private func runBoolean(_ op: BooleanOp) {
         let ids = selectedNodeIds
         guard ids.count == 2 else { return }
-        runEdit { try await $0.boolean(op, target: ids[0], tool: ids[1], keepTool: false) }
+        let hadPending = pendingEditTask != nil
+        runEdit(preflight: { [weak self] d in
+            guard let self,
+                  d.model.nodes.indices.contains(ids[0]),
+                  d.model.nodes.indices.contains(ids[1]) else { return false }
+            return !hadPending || self.selectedNodeIds == ids
+        }) { try await $0.boolean(op, target: ids[0], tool: ids[1], keepTool: false) }
     }
 
     @objc func booleanUnion(_ sender: Any?) { runBoolean(.union) }
@@ -894,14 +930,19 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     }
 
     @objc func measureSelection(_ sender: Any?) {
-        guard !selectedNodeIds.isEmpty else { NSSound.beep(); return }
+        guard let requestedId = selectedNodeIds.first else { NSSound.beep(); return }
+        let hadPending = pendingEditTask != nil
         Task { @MainActor [weak self] in
             guard let self, let d = self.document_ else { return }
             await self.pendingEditTask?.value
-            guard let id = self.selectedNodeIds.first else { NSSound.beep(); return }
+            guard d.model.nodes.indices.contains(requestedId),
+                  !hadPending || self.selectedNodeIds.first == requestedId else {
+                NSSound.beep()
+                return
+            }
             do {
                 let client = try await self.ensureEditor()
-                d.lastMeasurement = try await client.measure(nodeId: id)
+                d.lastMeasurement = try await client.measure(nodeId: requestedId)
             } catch {
                 self.showError(error)
             }
