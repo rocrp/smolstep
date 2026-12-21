@@ -2,10 +2,12 @@ import AppKit
 import XCTest
 @testable import SmolStep
 
-/// Captures full-window AppKit UI screenshots showing the real left Items tree, center 3D
-/// Metal render with the floating Shapr3D-style EditorHUDView (left tool rail, popout submenus,
-/// top-left Undo/Redo pill, top-right view presets, bottom contextual action bar), and right
-/// Inspector panel.
+/// Captures full-bleed 1440x900 Shapr3D-style UI screenshots:
+/// - Full-bleed studio 3D canvas (no heavy sidebars or cluttered inspector)
+/// - Icon-only floating left tool rail + crisp popout submenus
+/// - Top-left Undo/Redo + active mode pill
+/// - Top-right View Preset pill + compact floating Items card
+/// - Bottom contextual action dock (adapts to 1-part vs 2-part Boolean selection)
 @MainActor
 final class UICaptureTests: XCTestCase {
     func testCaptureFullAppUIScreenshots() throws {
@@ -32,117 +34,92 @@ final class UICaptureTests: XCTestCase {
         func capture(blob: String, bgPNG: String, out: String, selectionCount: Int = 0,
                      openMenu: EditorHUDView.ToolCategory? = nil, canUndo: Bool = true,
                      canRedo: Bool = false) throws {
-            let rootSize = NSSize(width: 1440, height: 860)
+            let rootSize = NSSize(width: 1440, height: 900)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: rootSize),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: .aqua)
 
             let root = NSView(frame: NSRect(origin: .zero, size: rootSize))
             root.wantsLayer = true
-            root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            root.layer?.backgroundColor = NSColor(srgbRed: 0.94, green: 0.95, blue: 0.96, alpha: 1).cgColor
 
-            // Left sidebar: Items / Part Tree (220 pt)
-            let sidebar = NSVisualEffectView()
-            sidebar.material = .sidebar
-            sidebar.state = .active
-            sidebar.translatesAutoresizingMaskIntoConstraints = false
-            let treeVC = PartTreeViewController()
-            let model = try MeshModel(contentsOf: dir.appending(path: "\(blob).smolblob"))
-            let doc = DocumentState(model: model)
-            doc.canUndo = canUndo
-            doc.canRedo = canRedo
-            if selectionCount == 1 && !model.nodes.isEmpty {
-                doc.selection = [.node(0)]
-            } else if selectionCount >= 2 && model.nodes.count >= 2 {
-                doc.selection = [.node(0), .node(1)]
-            }
-            treeVC.document = doc
-            let treeTitle = NSTextField(labelWithString: "ITEMS")
-            treeTitle.font = .systemFont(ofSize: 10.5, weight: .semibold)
-            treeTitle.textColor = .secondaryLabelColor
-            treeTitle.translatesAutoresizingMaskIntoConstraints = false
-            treeVC.view.translatesAutoresizingMaskIntoConstraints = false
-            sidebar.addSubview(treeTitle)
-            sidebar.addSubview(treeVC.view)
-
-            // Center viewport: real Metal render PNG behind the real AppKit EditorHUDView
-            let viewport = NSView()
-            viewport.translatesAutoresizingMaskIntoConstraints = false
+            // Full-bleed Metal render (1440x900 matches 1280x800 exact 16:10 aspect ratio -> zero letterboxing!)
             let bgImage = NSImageView()
-            bgImage.imageScaling = .scaleProportionallyUpOrDown
+            bgImage.imageScaling = .scaleAxesIndependently
             bgImage.image = NSImage(contentsOf: dir.appending(path: "\(bgPNG).png"))
             bgImage.translatesAutoresizingMaskIntoConstraints = false
-            viewport.addSubview(bgImage)
+            root.addSubview(bgImage)
 
+            // Shapr3D-style minimal floating HUD
             let hud = EditorHUDView(frame: .zero)
             hud.updateState(selectionCount: selectionCount, canUndo: canUndo, canRedo: canRedo,
                             showGrid: true, showEdges: true)
             hud.showMenu(for: openMenu)
-            viewport.addSubview(hud)
+            root.addSubview(hud)
 
-            // Right inspector: real InspectorViewController (260 pt)
-            let inspectorVC = InspectorViewController()
-            inspectorVC.document = doc
-            let inspectorHost = NSVisualEffectView()
-            inspectorHost.material = .sidebar
-            inspectorHost.state = .active
-            inspectorHost.translatesAutoresizingMaskIntoConstraints = false
-            inspectorVC.view.translatesAutoresizingMaskIntoConstraints = false
-            inspectorHost.addSubview(inspectorVC.view)
+            // Sleek floating ITEMS card tucked below the top-right View Preset pill (only when model has items)
+            let model = try MeshModel(contentsOf: dir.appending(path: "\(blob).smolblob"))
+            if !model.nodes.isEmpty {
+                let doc = DocumentState(model: model)
+                if selectionCount == 1 {
+                    doc.selection = [.node(0)]
+                } else if selectionCount >= 2 && model.nodes.count >= 2 {
+                    doc.selection = [.node(0), .node(1)]
+                }
+                let itemsCard = NSVisualEffectView()
+                itemsCard.material = .menu
+                itemsCard.blendingMode = .withinWindow
+                itemsCard.state = .active
+                itemsCard.wantsLayer = true
+                itemsCard.layer?.cornerRadius = 12
+                itemsCard.layer?.borderWidth = 0.5
+                itemsCard.layer?.borderColor = NSColor.black.withAlphaComponent(0.085).cgColor
+                itemsCard.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.86).cgColor
+                itemsCard.shadow = NSShadow()
+                itemsCard.layer?.shadowColor = NSColor.black.cgColor
+                itemsCard.layer?.shadowOpacity = 0.08
+                itemsCard.layer?.shadowRadius = 12
+                itemsCard.layer?.shadowOffset = CGSize(width: 0, height: -4)
+                itemsCard.translatesAutoresizingMaskIntoConstraints = false
 
-            // Hairline dividers
-            let div1 = NSBox(); div1.boxType = .separator; div1.translatesAutoresizingMaskIntoConstraints = false
-            let div2 = NSBox(); div2.boxType = .separator; div2.translatesAutoresizingMaskIntoConstraints = false
+                let header = NSTextField(labelWithString: "ITEMS")
+                header.font = .systemFont(ofSize: 10.5, weight: .semibold)
+                header.textColor = NSColor(srgbRed: 0.50, green: 0.50, blue: 0.54, alpha: 1)
+                header.translatesAutoresizingMaskIntoConstraints = false
 
-            root.addSubview(sidebar)
-            root.addSubview(div1)
-            root.addSubview(viewport)
-            root.addSubview(div2)
-            root.addSubview(inspectorHost)
+                let treeVC = PartTreeViewController()
+                treeVC.document = doc
+                treeVC.view.translatesAutoresizingMaskIntoConstraints = false
+
+                itemsCard.addSubview(header)
+                itemsCard.addSubview(treeVC.view)
+                root.addSubview(itemsCard)
+
+                let rowHeight: CGFloat = 24
+                let cardHeight = min(max(CGFloat(model.nodes.count) * rowHeight + 40, 72), 240)
+                NSLayoutConstraint.activate([
+                    itemsCard.topAnchor.constraint(equalTo: root.topAnchor, constant: 62),
+                    itemsCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+                    itemsCard.widthAnchor.constraint(equalToConstant: 204),
+                    itemsCard.heightAnchor.constraint(equalToConstant: cardHeight),
+                    header.topAnchor.constraint(equalTo: itemsCard.topAnchor, constant: 10),
+                    header.leadingAnchor.constraint(equalTo: itemsCard.leadingAnchor, constant: 12),
+                    treeVC.view.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
+                    treeVC.view.leadingAnchor.constraint(equalTo: itemsCard.leadingAnchor, constant: 4),
+                    treeVC.view.trailingAnchor.constraint(equalTo: itemsCard.trailingAnchor, constant: -4),
+                    treeVC.view.bottomAnchor.constraint(equalTo: itemsCard.bottomAnchor, constant: -6),
+                ])
+            }
 
             NSLayoutConstraint.activate([
-                sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-                sidebar.topAnchor.constraint(equalTo: root.topAnchor),
-                sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-                sidebar.widthAnchor.constraint(equalToConstant: 210),
-                treeTitle.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 12),
-                treeTitle.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 14),
-                treeVC.view.topAnchor.constraint(equalTo: treeTitle.bottomAnchor, constant: 6),
-                treeVC.view.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
-                treeVC.view.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
-                treeVC.view.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor),
-
-                div1.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
-                div1.topAnchor.constraint(equalTo: root.topAnchor),
-                div1.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-                div1.widthAnchor.constraint(equalToConstant: 1),
-
-                viewport.leadingAnchor.constraint(equalTo: div1.trailingAnchor),
-                viewport.trailingAnchor.constraint(equalTo: div2.leadingAnchor),
-                viewport.topAnchor.constraint(equalTo: root.topAnchor),
-                viewport.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-                bgImage.leadingAnchor.constraint(equalTo: viewport.leadingAnchor),
-                bgImage.trailingAnchor.constraint(equalTo: viewport.trailingAnchor),
-                bgImage.topAnchor.constraint(equalTo: viewport.topAnchor),
-                bgImage.bottomAnchor.constraint(equalTo: viewport.bottomAnchor),
-                hud.leadingAnchor.constraint(equalTo: viewport.leadingAnchor),
-                hud.trailingAnchor.constraint(equalTo: viewport.trailingAnchor),
-                hud.topAnchor.constraint(equalTo: viewport.topAnchor),
-                hud.bottomAnchor.constraint(equalTo: viewport.bottomAnchor),
-
-                div2.trailingAnchor.constraint(equalTo: inspectorHost.leadingAnchor),
-                div2.topAnchor.constraint(equalTo: root.topAnchor),
-                div2.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-                div2.widthAnchor.constraint(equalToConstant: 1),
-
-                inspectorHost.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-                inspectorHost.topAnchor.constraint(equalTo: root.topAnchor),
-                inspectorHost.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-                inspectorHost.widthAnchor.constraint(equalToConstant: 260),
-                inspectorVC.view.leadingAnchor.constraint(equalTo: inspectorHost.leadingAnchor),
-                inspectorVC.view.trailingAnchor.constraint(equalTo: inspectorHost.trailingAnchor),
-                inspectorVC.view.topAnchor.constraint(equalTo: inspectorHost.topAnchor),
-                inspectorVC.view.bottomAnchor.constraint(equalTo: inspectorHost.bottomAnchor),
+                bgImage.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                bgImage.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                bgImage.topAnchor.constraint(equalTo: root.topAnchor),
+                bgImage.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+                hud.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                hud.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                hud.topAnchor.constraint(equalTo: root.topAnchor),
+                hud.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             ])
 
             window.contentView = root
