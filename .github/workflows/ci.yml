@@ -38,9 +38,11 @@ jobs:
           done
       - name: CAD Editor C++ tests & benchmarks
         run: |
+          DEMO_DIR="$HOME/Library/Containers/dev.rocry.smolstep/Data/tmp/demo"
+          mkdir -p "$DEMO_DIR/frames"
           cmake --build .build/core --target smolstep-edit-test smolstep-demo-blobs
           .build/core/smolstep-edit-test Tests/Fixtures/as1_pe_203.stp
-          .build/core/smolstep-demo-blobs "$RUNNER_TEMP/demo" Tests/Fixtures/as1_pe_203.stp
+          .build/core/smolstep-demo-blobs "$DEMO_DIR" Tests/Fixtures/as1_pe_203.stp
       - name: Build app (ad-hoc signed)
         run: |
           xcodegen generate --quiet
@@ -51,26 +53,30 @@ jobs:
         # The import tests need the app group container and the XPC service, which ad-hoc
         # signing does not provide; run them locally with `just test`.
         run: |
-          TEST_RUNNER_SMOLSTEP_DEMO_DIR="$RUNNER_TEMP/demo" xcodebuild -project SmolStep.xcodeproj -scheme SmolStep \
+          DEMO_DIR="$HOME/Library/Containers/dev.rocry.smolstep/Data/tmp/demo"
+          TEST_RUNNER_SMOLSTEP_DEMO_DIR="$DEMO_DIR" xcodebuild -project SmolStep.xcodeproj -scheme SmolStep \
             -derivedDataPath .build/DerivedData CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             -only-testing:SmolStepTests/ExplodeTests \
             -only-testing:SmolStepTests/DemoRenderTests test
       - name: Encode demo video and GIF
         if: always()
         run: |
-          if [ -d "$RUNNER_TEMP/demo/frames" ] && ls "$RUNNER_TEMP/demo/frames"/frame_*.png >/dev/null 2>&1; then
+          DEMO_DIR="$HOME/Library/Containers/dev.rocry.smolstep/Data/tmp/demo"
+          mkdir -p "$RUNNER_TEMP/demo_out"
+          cp -f "$DEMO_DIR"/*.png "$RUNNER_TEMP/demo_out/" 2>/dev/null || true
+          if [ -d "$DEMO_DIR/frames" ] && ls "$DEMO_DIR/frames"/frame_*.png >/dev/null 2>&1; then
             command -v ffmpeg >/dev/null 2>&1 || brew install ffmpeg
-            ffmpeg -y -framerate 24 -i "$RUNNER_TEMP/demo/frames/frame_%04d.png" \
-              -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$RUNNER_TEMP/demo/smolstep_editor_demo.mp4"
-            ffmpeg -y -framerate 18 -i "$RUNNER_TEMP/demo/frames/frame_%04d.png" \
+            ffmpeg -y -framerate 24 -i "$DEMO_DIR/frames/frame_%04d.png" \
+              -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$RUNNER_TEMP/demo_out/smolstep_editor_demo.mp4"
+            ffmpeg -y -framerate 18 -i "$DEMO_DIR/frames/frame_%04d.png" \
               -vf "scale=720:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse" \
-              "$RUNNER_TEMP/demo/smolstep_editor_demo.gif"
-            rm -rf "$RUNNER_TEMP/demo/frames" "$RUNNER_TEMP/demo"/*.smolblob
+              "$RUNNER_TEMP/demo_out/smolstep_editor_demo.gif"
           fi
+          ls -lh "$RUNNER_TEMP/demo_out"
       - name: Upload visual review artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: smolstep-visual-review
-          path: ${{ runner.temp }}/demo/
+          path: ${{ runner.temp }}/demo_out/
           retention-days: 7
