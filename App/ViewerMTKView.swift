@@ -8,11 +8,15 @@ final class ViewerMTKView: MTKView {
     var renderer: Renderer?
     var onPick: ((Int?, _ extend: Bool) -> Void)?
     var onFit: (() -> Void)?
+    var onCameraChanged: (() -> Void)?
     private var dragged = false
 
     override var acceptsFirstResponder: Bool { true }
 
-    private func changed() { needsDisplay = true }
+    private func changed() {
+        needsDisplay = true
+        onCameraChanged?()
+    }
 
     override func mouseDown(with event: NSEvent) {
         dragged = false
@@ -36,11 +40,28 @@ final class ViewerMTKView: MTKView {
     }
 
     override func rightMouseDragged(with event: NSEvent) {
+        #if !QUICKLOOK
+        if NavigationPreset.current == .shapr3d && !event.modifierFlags.contains(.shift) {
+            renderer?.camera.orbit(dx: Float(event.deltaX), dy: Float(event.deltaY))
+            changed()
+            return
+        }
+        #endif
         renderer?.camera.pan(dx: Float(event.deltaX), dy: Float(event.deltaY), viewHeight: Float(bounds.height))
         changed()
     }
 
     override func otherMouseDragged(with event: NSEvent) {
+        #if !QUICKLOOK
+        let preset = NavigationPreset.current
+        let wantsOrbit = (preset == .fusion360 && event.modifierFlags.contains(.shift))
+            || (preset == .solidworks && !event.modifierFlags.contains(.control))
+        if wantsOrbit {
+            renderer?.camera.orbit(dx: Float(event.deltaX), dy: Float(event.deltaY))
+            changed()
+            return
+        }
+        #endif
         renderer?.camera.pan(dx: Float(event.deltaX), dy: Float(event.deltaY), viewHeight: Float(bounds.height))
         changed()
     }

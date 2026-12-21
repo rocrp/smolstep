@@ -35,7 +35,18 @@ final class DocumentState {
     private(set) var groups: [PartGroup] = []
     private(set) var rigid: Set<ExplodeKey> = []
     private(set) var hidden: Set<ExplodeKey> = []
-    var selection: Set<ExplodeKey> = [] { didSet { if selection != oldValue { notify(.selection) } } }
+    var selection: Set<ExplodeKey> = [] {
+        didSet {
+            if selection != oldValue {
+                selectionOrder.removeAll { !selection.contains($0) }
+                for k in selection where !selectionOrder.contains(k) {
+                    selectionOrder.append(k)
+                }
+                notify(.selection)
+            }
+        }
+    }
+    private(set) var selectionOrder: [ExplodeKey] = []
     var explode: Float = 0 { didSet { if explode != oldValue { notify(.scene) } } }
     var explodeAxis = ExplodeAxis.auto { didSet { if explodeAxis != oldValue { notify(.scene) } } }
     enum SelectionMode: String, CaseIterable {
@@ -89,18 +100,26 @@ final class DocumentState {
         canRedo = result.canRedo
         isDirty = result.isDirty
         if let newModel = result.model {
+            let oldCount = model.nodes.count
+            let newCount = newModel.nodes.count
+            let sameTopology = (oldCount == newCount)
             model = newModel
-            groups = []
-            rigid = []
-            hidden = []
-            layout = ExplodeLayout(model: newModel, groups: [])
+            if !sameTopology {
+                groups = []
+                rigid = []
+                hidden = []
+            }
+            layout = ExplodeLayout(model: newModel, groups: groups)
             rebuildTree()
-            if let target = selectNodeId, target >= 0, target < newModel.nodes.count {
+            if let target = selectNodeId, target >= 0, target < newCount {
                 selection = [.node(target)]
+            } else if newCount < oldCount {
+                // Node indices were compacted after deletion/boolean; clear stale selection instead of jumping to wrong parts.
+                selection = []
             } else {
                 selection = selection.filter {
-                    if case .node(let n) = $0 { return n < newModel.nodes.count }
-                    return false
+                    if case .node(let n) = $0 { return n < newCount }
+                    if case .group = $0 { return sameTopology }
                 }
             }
             notify(.model)

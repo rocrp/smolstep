@@ -44,6 +44,10 @@ final class ViewerViewController: NSViewController {
         metalView.delegate = renderer
         metalView.onPick = { [weak self] node, extend in self?.picked(node, extend: extend) }
         metalView.onFit = { [weak self] in self?.fit() }
+        metalView.onCameraChanged = { [weak self] in
+            guard let self, let renderer = self.renderer else { return }
+            self.orientationCube.sync(with: renderer.camera)
+        }
         metalView.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(metalView)
 
@@ -53,7 +57,7 @@ final class ViewerViewController: NSViewController {
         orientationCube.onSelectPreset = { [weak self] preset in self?.setViewPreset(preset) }
         orientationCube.onOrbitDelta = { [weak self] dx, dy in
             guard let self, let renderer = self.renderer else { return }
-            renderer.camera.orbit(dx: dx, dy: dy)
+            renderer.camera.orbit(dx: dx, dy: -dy)
             self.orientationCube.sync(with: renderer.camera)
             self.metalView.needsDisplay = true
         }
@@ -231,6 +235,7 @@ final class ViewerViewController: NSViewController {
     func setViewPreset(_ preset: Camera.ViewPreset) {
         guard let renderer else { return }
         renderer.camera.setPreset(preset)
+        orientationCube.sync(with: renderer.camera)
         metalView.needsDisplay = true
     }
 

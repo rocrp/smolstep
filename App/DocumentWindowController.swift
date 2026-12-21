@@ -13,6 +13,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     private var document_: DocumentState?
     private var editor: EditorClient?
     private var editorOpened = false
+    private var editorOpenTask: Task<EditorClient, Error>?
+    private var pendingEditTask: Task<Void, Never>?
+    private var closeAfterSave = false
     private let parameters = ParametersStore()
     private var keyMonitor: Any?
     private let explodeSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
@@ -215,6 +218,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         let response = alert.runModal()
         switch response {
         case .alertFirstButtonReturn:
+            closeAfterSave = true
             saveDocument(nil)
             return false
         case .alertThirdButtonReturn:
@@ -298,21 +302,35 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     }
 
     /// Lazily spins up the SmolStepEditor XPC session on first edit, keeping read-only viewing ultra-lightweight.
+    /// Deduplicates concurrent callers so the session is never opened or reset twice.
     private func ensureEditor() async throws -> EditorClient {
         if let editor, editorOpened { return editor }
+        if let task = editorOpenTask { return try await task.value }
+        let url = fileURL
         let client = editor ?? EditorClient()
         editor = client
-        if let url = fileURL {
-            let ext = url.pathExtension.lowercased()
-            guard ext == "step" || ext == "stp" || ext == "igs" || ext == "iges" else {
-                throw EditorClient.EditorError.failed("Direct CAD editing supports STEP and IGES files. Use File → New CAD Document to model from scratch.")
+        let task = Task<EditorClient, Error> { @MainActor in
+            if let url {
+                let ext = url.pathExtension.lowercased()
+                guard ext == "step" || ext == "stp" || ext == "igs" || ext == "iges" else {
+                    throw EditorClient.EditorError.failed("Direct CAD editing supports STEP and IGES files. Use File → New CAD Document to model from scratch.")
+                }
+                _ = try await client.open(fileURL: url)
+            } else {
+                _ = try await client.newDocument()
             }
-            _ = try await client.open(fileURL: url)
-        } else {
-            _ = try await client.newDocument()
+            self.editorOpened = true
+            return client
         }
-        editorOpened = true
-        return client
+        editorOpenTask = task
+        do {
+            let ready = try await task.value
+            editorOpenTask = nil
+            return ready
+        } catch {
+            editorOpenTask = nil
+            throw error
+        }
     }
 
     private func showError(_ error: Error) {
@@ -320,8 +338,11 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
     }
 
-    private func runEdit(label: String? = nil, _ op: @escaping (EditorClient) async throws -> EditResult) {
-        Task { @MainActor [weak self] in
+    private func runEdit(label: String? = nil, onSuccess: (@MainActor (DocumentState) -> Void)? = nil,
+                         _ op: @escaping (EditorClient) async throws -> EditResult) {
+        let prev = pendingEditTask
+        pendingEditTask = Task { @MainActor [weak self] in
+            if let prev { await prev.value }
             guard let self, let d = self.document_ else { return }
             do {
                 let client = try await self.ensureEditor()
@@ -330,6 +351,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                     d.featureHistory.record(label: label, opKind: label.lowercased(), targetNodeId: result.outNodeId)
                     d.historyLabels = d.featureHistory.labels
                 }
+                onSuccess?(d)
                 d.applyEdit(result, selectNodeId: result.outNodeId)
                 self.window?.isDocumentEdited = result.isDirty
             } catch {
@@ -338,9 +360,15 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         }
     }
 
+    /// Selected node indices in user click order (first selected = Boolean target, second = tool).
     private var selectedNodeIds: [Int] {
         guard let d = document_ else { return [] }
-        return d.selectedNodes.sorted()
+        let ordered = d.selectionOrder.flatMap { d.nodes(for: $0) }
+        var seen = Set<Int>()
+        var result: [Int] = []
+        for id in ordered where seen.insert(id).inserted { result.append(id) }
+        for id in d.selectedNodes.sorted() where seen.insert(id).inserted { result.append(id) }
+        return result
     }
 
     private func selectedNodeCenter() -> SIMD3<Double> {
@@ -467,13 +495,21 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 try await client.markSaved()
                 self.document_?.isDirty = false
                 self.window?.isDocumentEdited = false
+                if self.closeAfterSave {
+                    self.closeAfterSave = false
+                    self.window?.close()
+                }
             } catch {
+                self.closeAfterSave = false
                 self.showError(error)
             }
         }
     }
 
-    @objc func saveDocumentAs(_ sender: Any?) { exportWithPanel(format: .step, defaultName: "model.step", updateURL: true) }
+    @objc func saveDocumentAs(_ sender: Any?) {
+        let base = fileURL?.deletingPathExtension().lastPathComponent ?? "model"
+        exportWithPanel(format: .step, defaultName: "\(base).step", updateURL: true)
+    }
     @objc func exportSTEP(_ sender: Any?) { exportWithPanel(format: .step, defaultName: "model.step", updateURL: false) }
     @objc func exportIGES(_ sender: Any?) { exportWithPanel(format: .iges, defaultName: "model.igs", updateURL: false) }
     @objc func exportSTLBinary(_ sender: Any?) { exportWithPanel(format: .stlBinary, defaultName: "model.stl", updateURL: false) }
@@ -496,15 +532,18 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                             .assumingMemoryBound(to: SmolVertex.self)
                         let iPtr = base.advanced(by: Int(model.header.indices.offset))
                             .assumingMemoryBound(to: UInt32.self)
-                        for node in model.nodes {
+                        let world = model.worldTransforms()
+                        for (nodeIndex, node) in model.nodes.enumerated() {
                             guard let partIdx = node.part else { continue }
                             let part = model.parts[partIdx]
+                            let m = nodeIndex < world.count ? world[nodeIndex] : matrix_identity_float4x4
                             out += "o \(node.name.replacingOccurrences(of: " ", with: "_"))\n"
                             let vStart = Int(part.vertexStart)
                             let vCount = Int(part.vertexCount)
                             for i in 0..<vCount {
                                 let v = vPtr[vStart + i]
-                                out += String(format: "v %.4f %.4f %.4f\n", v.position.0, v.position.1, v.position.2)
+                                let wp = m * SIMD4<Float>(v.position.0, v.position.1, v.position.2, 1)
+                                out += String(format: "v %.4f %.4f %.4f\n", wp.x, wp.y, wp.z)
                             }
                             let iStart = Int(part.indexStart)
                             let iCount = Int(part.indexCount)
@@ -556,22 +595,42 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     // MARK: Edit / Undo / Redo
 
     @objc func undoEdit(_ sender: Any?) {
-        document_?.featureHistory.didUndo()
-        document_?.historyLabels = document_?.featureHistory.labels ?? []
-        runEdit { try await $0.undo() }
+        runEdit(onSuccess: { d in
+            d.featureHistory.didUndo()
+            d.historyLabels = d.featureHistory.labels
+        }) { try await $0.undo() }
     }
     @objc func redoEdit(_ sender: Any?) {
-        document_?.featureHistory.didRedo()
-        document_?.historyLabels = document_?.featureHistory.labels ?? []
-        runEdit { try await $0.redo() }
+        runEdit(onSuccess: { d in
+            d.featureHistory.didRedo()
+            d.historyLabels = d.featureHistory.labels
+        }) { try await $0.redo() }
     }
     @objc func deleteSelection(_ sender: Any?) {
         let ids = selectedNodeIds.sorted(by: >)
         guard !ids.isEmpty else { NSSound.beep(); return }
-        runEdit(label: "Delete") { client in
-            var last = EditResult(model: nil, canUndo: false, canRedo: false, isDirty: true, nodeCount: 0, outNodeId: nil)
-            for id in ids { last = try await client.delete(nodeId: id) }
-            return last
+        let prev = pendingEditTask
+        pendingEditTask = Task { @MainActor [weak self] in
+            if let prev { await prev.value }
+            guard let self, let d = self.document_ else { return }
+            var last: EditResult?
+            do {
+                let client = try await self.ensureEditor()
+                for id in ids { last = try await client.delete(nodeId: id) }
+                if let last {
+                    d.featureHistory.record(label: "Delete", opKind: "delete", targetNodeId: last.outNodeId)
+                    d.historyLabels = d.featureHistory.labels
+                    d.applyEdit(last, selectNodeId: nil)
+                    self.window?.isDocumentEdited = last.isDirty
+                }
+            } catch {
+                // Reload the last successful partial delete so the viewport never shows deleted parts.
+                if let last {
+                    d.applyEdit(last, selectNodeId: nil)
+                    self.window?.isDocumentEdited = last.isDirty
+                }
+                self.showError(error)
+            }
         }
     }
 
@@ -800,13 +859,22 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     }
 
     @objc func addHoleSelection(_ sender: Any?) {
+        guard let d = document_, let id = selectedNodeIds.first, id < d.model.nodes.count else {
+            NSSound.beep()
+            return
+        }
+        let node = d.model.nodes[id]
+        let world = d.model.worldTransforms()
+        let m = id < world.count ? world[id] : matrix_identity_float4x4
+        let c = m * SIMD4<Float>(node.center, 1)
+        let topCorner = m * SIMD4<Float>(node.center.x, node.center.y, node.boundsMax.z, 1)
+        let defaultDepth = max(Double(node.size.z), 1.0)
         guard let v = promptValues(title: "Hole / Counterbore (mm or fx)",
                                    fields: [("Diameter", "bore_d"),
-                                            ("Depth", "40"),
+                                            ("Depth", String(format: "%.1f", defaultDepth)),
                                             ("Counterbore Ø (0=off)", "cbore_d"),
                                             ("Counterbore Depth", "6")]) else { return }
-        let center = selectedNodeCenter()
-        let top = SIMD3<Double>(center.x, center.y, center.z + 20)
+        let top = SIMD3<Double>(Double(c.x), Double(c.y), Double(topCorner.z))
         runOnSingleNode(label: "Hole") { client, id in
             try await client.addHole(nodeId: id, center: top, direction: SIMD3(0, 0, -1),
                                      diameter: v[0], depth: v[1],

@@ -453,14 +453,22 @@ struct SmolSession {
     return xform.Shape();
   }
 
-  // Ensures the shape of a node is in world coordinates with identity local transform.
+  // Returns inverse of the parent's world transform, or identity for root nodes.
+  gp_Trsf parentWorldInv(uint32_t nodeId) const {
+    if (nodeId >= nodes.size() || nodes[nodeId].parent < 0) return gp_Trsf();
+    gp_Trsf pw = worldTrsf((uint32_t)nodes[nodeId].parent);
+    if (pw.Form() == gp_Identity) return gp_Trsf();
+    return pw.Inverted();
+  }
+
+  // Ensures the shape of a node is in world coordinates with identity world transform.
   void bakeNodeToWorld(uint32_t nodeId) {
     if (nodeId >= nodes.size()) return;
     gp_Trsf w = worldTrsf(nodeId);
     if (w.Form() != gp_Identity && !nodes[nodeId].shape.IsNull()) {
       BRepBuilderAPI_Transform xform(nodes[nodeId].shape, w, Standard_True);
       nodes[nodeId].shape = xform.Shape();
-      nodes[nodeId].local = gp_Trsf();
+      nodes[nodeId].local = parentWorldInv(nodeId);
       nodes[nodeId].faceColors.clear();
       nodes[nodeId].version = nextVersion++;
     }
@@ -1066,7 +1074,7 @@ SmolEditStatus smol_session_scale(SmolSession* session, uint32_t nodeId, const d
     }
     session->pushUndo();
     session->nodes[nodeId].shape = scaled;
-    session->nodes[nodeId].local = gp_Trsf();
+    session->nodes[nodeId].local = session->parentWorldInv(nodeId);
     session->nodes[nodeId].faceColors.clear();
     session->nodes[nodeId].version = session->nextVersion++;
     return SMOL_EDIT_OK;
@@ -1109,7 +1117,7 @@ SmolEditStatus smol_session_mirror(SmolSession* session, uint32_t nodeId, const 
       if (outNodeId) *outNodeId = id;
     } else {
       session->nodes[nodeId].shape = mirrored;
-      session->nodes[nodeId].local = gp_Trsf();
+      session->nodes[nodeId].local = session->parentWorldInv(nodeId);
       session->nodes[nodeId].faceColors.clear();
       session->nodes[nodeId].version = session->nextVersion++;
       if (outNodeId) *outNodeId = nodeId;
@@ -1249,7 +1257,7 @@ SmolEditStatus smol_session_boolean(SmolSession* session, SmolBooleanOp op, uint
 
     session->pushUndo();
     session->nodes[targetNodeId].shape = result;
-    session->nodes[targetNodeId].local = gp_Trsf();
+    session->nodes[targetNodeId].local = session->parentWorldInv(targetNodeId);
     session->nodes[targetNodeId].faceColors.clear();
     session->nodes[targetNodeId].version = session->nextVersion++;
     uint32_t outId = targetNodeId;
@@ -1293,7 +1301,7 @@ SmolEditStatus smol_session_fillet_edges(SmolSession* session, uint32_t nodeId, 
     }
     session->pushUndo();
     session->nodes[nodeId].shape = fillet.Shape();
-    session->nodes[nodeId].local = gp_Trsf();
+    session->nodes[nodeId].local = session->parentWorldInv(nodeId);
     session->nodes[nodeId].faceColors.clear();
     session->nodes[nodeId].version = session->nextVersion++;
     return SMOL_EDIT_OK;
@@ -1339,7 +1347,7 @@ SmolEditStatus smol_session_chamfer_edges(SmolSession* session, uint32_t nodeId,
     }
     session->pushUndo();
     session->nodes[nodeId].shape = chamfer.Shape();
-    session->nodes[nodeId].local = gp_Trsf();
+    session->nodes[nodeId].local = session->parentWorldInv(nodeId);
     session->nodes[nodeId].faceColors.clear();
     session->nodes[nodeId].version = session->nextVersion++;
     return SMOL_EDIT_OK;
@@ -1378,7 +1386,7 @@ SmolEditStatus smol_session_shell(SmolSession* session, uint32_t nodeId, double 
     }
     session->pushUndo();
     session->nodes[nodeId].shape = sheller.Shape();
-    session->nodes[nodeId].local = gp_Trsf();
+    session->nodes[nodeId].local = session->parentWorldInv(nodeId);
     session->nodes[nodeId].faceColors.clear();
     session->nodes[nodeId].version = session->nextVersion++;
     return SMOL_EDIT_OK;
@@ -1438,7 +1446,7 @@ SmolEditStatus smol_session_extrude_face(SmolSession* session, uint32_t nodeId, 
         return SMOL_EDIT_FAILED;
       }
       session->nodes[nodeId].shape = algo.Shape();
-      session->nodes[nodeId].local = gp_Trsf();
+      session->nodes[nodeId].local = session->parentWorldInv(nodeId);
       session->nodes[nodeId].faceColors.clear();
       session->nodes[nodeId].version = session->nextVersion++;
       if (outNodeId) *outNodeId = nodeId;
@@ -1451,7 +1459,7 @@ SmolEditStatus smol_session_extrude_face(SmolSession* session, uint32_t nodeId, 
         return SMOL_EDIT_FAILED;
       }
       session->nodes[nodeId].shape = algo.Shape();
-      session->nodes[nodeId].local = gp_Trsf();
+      session->nodes[nodeId].local = session->parentWorldInv(nodeId);
       session->nodes[nodeId].faceColors.clear();
       session->nodes[nodeId].version = session->nextVersion++;
       if (outNodeId) *outNodeId = nodeId;
@@ -1503,7 +1511,7 @@ SmolEditStatus smol_session_split_by_plane(SmolSession* session, uint32_t nodeId
     uint32_t col = session->nodes[nodeId].color;
     session->nodes[nodeId].name = baseName + " A";
     session->nodes[nodeId].shape = partA.Shape();
-    session->nodes[nodeId].local = gp_Trsf();
+    session->nodes[nodeId].local = session->parentWorldInv(nodeId);
     session->nodes[nodeId].faceColors.clear();
     session->nodes[nodeId].version = session->nextVersion++;
 
@@ -1985,7 +1993,7 @@ SmolEditStatus smol_session_add_hole(SmolSession* session, uint32_t nodeId, cons
     }
     session->pushUndo();
     session->nodes[nodeId].shape = cut.Shape();
-    session->nodes[nodeId].local = gp_Trsf();
+    session->nodes[nodeId].local = session->parentWorldInv(nodeId);
     session->nodes[nodeId].faceColors.clear();
     session->nodes[nodeId].version = session->nextVersion++;
     (void)ax;
