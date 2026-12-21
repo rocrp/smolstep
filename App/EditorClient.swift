@@ -46,6 +46,14 @@ enum ExtrudeMode: Int64 {
     case subtract = 2
 }
 
+enum SketchKind: Int64, CaseIterable {
+    case rect = 0
+    case roundedRect = 1
+    case circle = 2
+    case polygon = 3
+    case slot = 4
+}
+
 enum ExportFormat {
     case step
     case iges
@@ -364,6 +372,61 @@ final class EditorClient: @unchecked Sendable {
                           xpc_dictionary_get_double(reply, "ny"),
                           xpc_dictionary_get_double(reply, "nz"))
         )
+    }
+
+    // MARK: - Module 4: Sketch -> Solid (Extrude, Revolve, Loft, Sweep)
+
+    func extrudeSketch(_ kind: SketchKind, name: String? = nil, params: [Double],
+                       origin: SIMD3<Double> = .zero, normal: SIMD3<Double> = SIMD3(0, 0, 1),
+                       distance: Double) async throws -> EditResult {
+        try await sendBlobCommand("extrude_sketch") { msg in
+            xpc_dictionary_set_int64(msg, "kind", kind.rawValue)
+            if let name { xpc_dictionary_set_string(msg, "name", name) }
+            for i in 0..<min(params.count, 4) { xpc_dictionary_set_double(msg, "p\(i)", params[i]) }
+            xpc_dictionary_set_double(msg, "ox", origin.x)
+            xpc_dictionary_set_double(msg, "oy", origin.y)
+            xpc_dictionary_set_double(msg, "oz", origin.z)
+            xpc_dictionary_set_double(msg, "nx", normal.x)
+            xpc_dictionary_set_double(msg, "ny", normal.y)
+            xpc_dictionary_set_double(msg, "nz", normal.z)
+            xpc_dictionary_set_double(msg, "distance", distance)
+        }
+    }
+
+    func revolveSketch(_ kind: SketchKind, name: String? = nil, params: [Double],
+                       offsetX: Double, offsetZ: Double = 0, angleDeg: Double = 360) async throws -> EditResult {
+        try await sendBlobCommand("revolve_sketch") { msg in
+            xpc_dictionary_set_int64(msg, "kind", kind.rawValue)
+            if let name { xpc_dictionary_set_string(msg, "name", name) }
+            for i in 0..<min(params.count, 4) { xpc_dictionary_set_double(msg, "p\(i)", params[i]) }
+            xpc_dictionary_set_double(msg, "offsetX", offsetX)
+            xpc_dictionary_set_double(msg, "offsetZ", offsetZ)
+            xpc_dictionary_set_double(msg, "angle", angleDeg)
+        }
+    }
+
+    func loftCircleToRect(name: String? = nil, radius: Double, width: Double, depth: Double,
+                          height: Double) async throws -> EditResult {
+        try await sendBlobCommand("loft_circle_to_rect") { msg in
+            if let name { xpc_dictionary_set_string(msg, "name", name) }
+            xpc_dictionary_set_double(msg, "radius", radius)
+            xpc_dictionary_set_double(msg, "width", width)
+            xpc_dictionary_set_double(msg, "depth", depth)
+            xpc_dictionary_set_double(msg, "height", height)
+        }
+    }
+
+    func sweepPipe(name: String? = nil, radius: Double, points: [SIMD3<Double>]) async throws -> EditResult {
+        try await sendBlobCommand("sweep_pipe") { msg in
+            if let name { xpc_dictionary_set_string(msg, "name", name) }
+            xpc_dictionary_set_double(msg, "radius", radius)
+            xpc_dictionary_set_int64(msg, "count", Int64(min(points.count, 4)))
+            for i in 0..<min(points.count, 4) {
+                xpc_dictionary_set_double(msg, "x\(i)", points[i].x)
+                xpc_dictionary_set_double(msg, "y\(i)", points[i].y)
+                xpc_dictionary_set_double(msg, "z\(i)", points[i].z)
+            }
+        }
     }
 
     // MARK: - Exact Measurements

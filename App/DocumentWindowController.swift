@@ -548,6 +548,50 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         }
     }
 
+    // MARK: Module 4: Sketch -> Solid
+
+    @objc func sketchRoundedRect(_ sender: Any?) {
+        guard let v = promptValues(title: "Extrude Rounded Rectangle (mm)",
+                                   fields: [("Width", "36"), ("Depth", "24"), ("Corner Radius", "5"), ("Height", "12")]) else { return }
+        runEdit { try await $0.extrudeSketch(.roundedRect, params: [v[0], v[1], v[2], 0], distance: v[3]) }
+    }
+
+    @objc func sketchPolygon(_ sender: Any?) {
+        guard let v = promptValues(title: "Extrude Regular Polygon (mm)",
+                                   fields: [("Sides", "6"), ("Radius", "14"), ("Height", "16")]) else { return }
+        runEdit { try await $0.extrudeSketch(.polygon, params: [v[0], v[1], 0, 0], distance: v[2]) }
+    }
+
+    @objc func sketchSlot(_ sender: Any?) {
+        guard let v = promptValues(title: "Extrude Slot (mm)",
+                                   fields: [("Length", "30"), ("Width", "12"), ("Height", "10")]) else { return }
+        runEdit { try await $0.extrudeSketch(.slot, params: [v[0], v[1], 0, 0], distance: v[2]) }
+    }
+
+    @objc func sketchRevolve(_ sender: Any?) {
+        guard let v = promptValues(title: "Revolve Circle Profile",
+                                   fields: [("Profile Radius (mm)", "6"), ("Axis Offset X (mm)", "18"), ("Angle (°)", "360")]) else { return }
+        runEdit { try await $0.revolveSketch(.circle, params: [v[0], 0, 0, 0], offsetX: v[1], angleDeg: v[2]) }
+    }
+
+    @objc func sketchLoft(_ sender: Any?) {
+        guard let v = promptValues(title: "Loft Circle → Rectangle (mm)",
+                                   fields: [("Bottom Radius", "14"), ("Top Width", "30"), ("Top Depth", "18"), ("Height", "28")]) else { return }
+        runEdit { try await $0.loftCircleToRect(radius: v[0], width: v[1], depth: v[2], height: v[3]) }
+    }
+
+    @objc func sketchSweepPipe(_ sender: Any?) {
+        guard let v = promptValues(title: "Sweep Curved Pipe (mm)",
+                                   fields: [("Tube Radius", "4")]) else { return }
+        let path: [SIMD3<Double>] = [
+            SIMD3(0, 0, 0),
+            SIMD3(0, 0, 22),
+            SIMD3(22, 14, 34),
+            SIMD3(44, 0, 26),
+        ]
+        runEdit { try await $0.sweepPipe(radius: v[0], points: path) }
+    }
+
     @objc func measureSelection(_ sender: Any?) {
         guard let id = selectedNodeIds.first else { NSSound.beep(); return }
         Task { @MainActor [weak self] in

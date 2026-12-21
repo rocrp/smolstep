@@ -206,6 +206,67 @@ int main(int argc, char** argv) {
     saveBlob(s, dir + "/07_extrude.smolblob");
   }
 
+  // 8b. Module 4: Sketch Extrude (Rounded Rect, Polygon, Slot)
+  {
+    check(smol_session_new(s), err, "new");
+    uint32_t id = 0;
+    double rrP[4] = {30, 20, 5, 0}, o1[3] = {-36, 0, 0};
+    auto t0 = Clock::now();
+    check(smol_session_extrude_sketch(s, SMOL_SKETCH_ROUNDED_RECT, "RoundedRect", rrP, o1, zAxis, 14.0, &id, err,
+                                      sizeof err),
+          err, "rrect");
+    check(smol_session_set_color(s, id, 0.24, 0.56, 0.90, 1.0, err, sizeof err), err, "c");
+
+    double hexP[4] = {6, 14, 0, 0}, o2[3] = {4, 0, 0};
+    check(smol_session_extrude_sketch(s, SMOL_SKETCH_POLYGON, "Hexagon", hexP, o2, zAxis, 18.0, &id, err, sizeof err),
+          err, "hex");
+    check(smol_session_set_color(s, id, 0.22, 0.72, 0.50, 1.0, err, sizeof err), err, "c");
+
+    double slP[4] = {24, 12, 0, 0}, o3[3] = {42, 0, 0};
+    check(smol_session_extrude_sketch(s, SMOL_SKETCH_SLOT, "Slot", slP, o3, zAxis, 10.0, &id, err, sizeof err), err,
+          "slot");
+    check(smol_session_set_color(s, id, 0.92, 0.48, 0.22, 1.0, err, sizeof err), err, "c");
+    std::printf("| Sketch extrude (rrect + hex + slot) | %.2f |\n", msSince(t0));
+    saveBlob(s, dir + "/09_sketch_extrude.smolblob");
+  }
+
+  // 8c. Module 4: Revolve 270 deg cutaway ring
+  {
+    check(smol_session_new(s), err, "new");
+    uint32_t id = 0;
+    double cP[4] = {6.5, 0, 0, 0};
+    auto t0 = Clock::now();
+    check(smol_session_revolve_sketch(s, SMOL_SKETCH_CIRCLE, "Revolve270", cP, 18.0, 6.5, 270.0, &id, err, sizeof err),
+          err, "revolve");
+    std::printf("| Revolve profile (270 deg cutaway) | %.2f |\n", msSince(t0));
+    check(smol_session_set_color(s, id, 0.62, 0.36, 0.86, 1.0, err, sizeof err), err, "c");
+    saveBlob(s, dir + "/10_revolve.smolblob");
+  }
+
+  // 8d. Module 4: Loft Circle -> Rectangle transition
+  {
+    check(smol_session_new(s), err, "new");
+    uint32_t id = 0;
+    auto t0 = Clock::now();
+    check(smol_session_loft_circle_to_rect(s, "Loft", 14.0, 32.0, 18.0, 28.0, &id, err, sizeof err), err, "loft");
+    std::printf("| Loft (circle -> rectangle) | %.2f |\n", msSince(t0));
+    check(smol_session_set_color(s, id, 0.20, 0.68, 0.72, 1.0, err, sizeof err), err, "c");
+    saveBlob(s, dir + "/11_loft.smolblob");
+  }
+
+  // 8e. Module 4: Sweep Pipe along 3D BSpline
+  {
+    check(smol_session_new(s), err, "new");
+    uint32_t id = 0;
+    double pts[12] = {-20, -10, 4, -8, 6, 24, 14, -8, 32, 32, 8, 16};
+    auto t0 = Clock::now();
+    check(smol_session_sweep_pipe(s, "SweptPipe", 4.5, pts, 4, &id, err, sizeof err), err, "sweep");
+    std::printf("| Sweep curved pipe (3D BSpline) | %.2f |\n", msSince(t0));
+    check(smol_session_set_color(s, id, 0.92, 0.64, 0.18, 1.0, err, sizeof err), err, "c");
+    check(smol_session_align_to_ground(s, id, err, sizeof err), err, "align");
+    saveBlob(s, dir + "/12_sweep_pipe.smolblob");
+  }
+
   // 9. Real STEP fixture open + edit + export benchmark
   if (argc > 2) {
     int fd = open(argv[2], O_RDONLY);

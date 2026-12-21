@@ -133,6 +133,16 @@ enum MainMenu {
             item("Measure Exact Volume & Area", #selector(DocumentWindowController.measureSelection(_:)), "m", [.command, .shift]),
         ])
 
+        _ = submenu("Sketch", [
+            item("Extrude Rounded Rectangle…", #selector(DocumentWindowController.sketchRoundedRect(_:))),
+            item("Extrude Polygon (N-gon)…", #selector(DocumentWindowController.sketchPolygon(_:))),
+            item("Extrude Slot…", #selector(DocumentWindowController.sketchSlot(_:))),
+            .separator(),
+            item("Revolve Profile…", #selector(DocumentWindowController.sketchRevolve(_:))),
+            item("Loft Circle → Rectangle…", #selector(DocumentWindowController.sketchLoft(_:))),
+            item("Sweep Curved Pipe…", #selector(DocumentWindowController.sketchSweepPipe(_:))),
+        ])
+
         let viewsItem = item("Standard Views", nil)
         let viewsMenu = NSMenu(title: "Standard Views")
         viewsMenu.addItem(item("Top", #selector(DocumentWindowController.viewTop(_:)), "1"))

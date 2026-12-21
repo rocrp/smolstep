@@ -164,6 +164,47 @@ int main(int argc, char** argv) {
   require(smol_session_measure_node(s, extOut, &m, err, sizeof err) == SMOL_EDIT_OK, err);
   require(near(m.volumeMm3, 500.0, 2.0), "extruded face volume == 500");
 
+  // 7f. Module 4: Sketch Extrude (Rounded Rect, Polygon, Slot), Revolve, Loft, Sweep
+  double rrectP[4] = {30, 20, 4, 0}, zNorm[3] = {0, 0, 1};
+  uint32_t rrId = 0, polyId = 0, slotId = 0, revId = 0, loftId = 0, sweepId = 0;
+  require(smol_session_extrude_sketch(s, SMOL_SKETCH_ROUNDED_RECT, "RRect", rrectP, origin0, zNorm, 10.0, &rrId, err,
+                                      sizeof err) == SMOL_EDIT_OK,
+          err);
+  require(smol_session_measure_node(s, rrId, &m, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(m.volumeMm3 > 5000.0 && m.volumeMm3 < 6000.0, "rounded rect extrude volume");
+
+  double polyP[4] = {6, 12, 0, 0};
+  require(smol_session_extrude_sketch(s, SMOL_SKETCH_POLYGON, "Hex", polyP, origin0, zNorm, 10.0, &polyId, err,
+                                      sizeof err) == SMOL_EDIT_OK,
+          err);
+  require(smol_session_measure_node(s, polyId, &m, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(m.volumeMm3 > 3000.0, "hex extrude volume");
+
+  double slotP[4] = {20, 10, 0, 0};
+  require(smol_session_extrude_sketch(s, SMOL_SKETCH_SLOT, "Slot", slotP, origin0, zNorm, 8.0, &slotId, err,
+                                      sizeof err) == SMOL_EDIT_OK,
+          err);
+  require(smol_session_measure_node(s, slotId, &m, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(m.volumeMm3 > 1500.0, "slot extrude volume");
+
+  double revP[4] = {5, 0, 0, 0};
+  require(smol_session_revolve_sketch(s, SMOL_SKETCH_CIRCLE, "RevRing", revP, 18.0, 0.0, 270.0, &revId, err,
+                                      sizeof err) == SMOL_EDIT_OK,
+          err);
+  require(smol_session_measure_node(s, revId, &m, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(m.volumeMm3 > 5000.0, "revolve 270 deg volume");
+
+  require(smol_session_loft_circle_to_rect(s, "LoftTrans", 12.0, 26.0, 16.0, 24.0, &loftId, err, sizeof err) ==
+              SMOL_EDIT_OK,
+          err);
+  require(smol_session_measure_node(s, loftId, &m, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(m.volumeMm3 > 5000.0, "loft circle->rect volume");
+
+  double pathPts[12] = {0, 0, 0, 0, 0, 20, 20, 10, 30, 40, 0, 25};
+  require(smol_session_sweep_pipe(s, "Pipe", 3.5, pathPts, 4, &sweepId, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(smol_session_measure_node(s, sweepId, &m, err, sizeof err) == SMOL_EDIT_OK, err);
+  require(m.volumeMm3 > 1000.0, "sweep pipe volume");
+
   // 8. Export Blob, STEP, IGES, STL (binary & ASCII), and round-trip re-open STEP
   std::string blobPath, stepPath, igesPath, stlPath, stlAsciiPath;
   int blobFd = makeTempFd(blobPath);

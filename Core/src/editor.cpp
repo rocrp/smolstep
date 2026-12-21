@@ -6,19 +6,30 @@
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_GTransform.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeHalfSpace.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRepPrimAPI_MakeTorus.hxx>
+#include <GC_MakeArcOfCircle.hxx>
+#include <GeomAPI_PointsToBSpline.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <TColgp_Array1OfPnt.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Circ.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
@@ -1709,6 +1720,230 @@ SmolEditStatus smol_session_pick_face(SmolSession* session, uint32_t nodeId, con
       outNormal[1] = n.Y();
       outNormal[2] = n.Z();
     }
+    return SMOL_EDIT_OK;
+  });
+}
+
+// MARK: - Module 4: 2D Sketch -> 3D Solid (Extrude, Revolve, Loft, Sweep)
+
+static TopoDS_Wire buildSketchWire(SmolSketchKind kind, const double params[4]) {
+  BRepBuilderAPI_MakeWire wb;
+  switch (kind) {
+    case SMOL_SKETCH_RECT: {
+      double hw = params[0] * 0.5, hh = params[1] * 0.5;
+      if (hw <= 0 || hh <= 0) throw std::invalid_argument("rectangle size must be positive");
+      gp_Pnt p0(-hw, -hh, 0), p1(hw, -hh, 0), p2(hw, hh, 0), p3(-hw, hh, 0);
+      wb.Add(BRepBuilderAPI_MakeEdge(p0, p1));
+      wb.Add(BRepBuilderAPI_MakeEdge(p1, p2));
+      wb.Add(BRepBuilderAPI_MakeEdge(p2, p3));
+      wb.Add(BRepBuilderAPI_MakeEdge(p3, p0));
+      break;
+    }
+    case SMOL_SKETCH_ROUNDED_RECT: {
+      double hw = params[0] * 0.5, hh = params[1] * 0.5;
+      double r = std::min(params[2], std::min(hw, hh) * 0.99);
+      if (hw <= 0 || hh <= 0 || r <= 0)
+        throw std::invalid_argument("rounded rect params must be positive");
+      double ix = hw - r, iy = hh - r;
+      double k = r * (1.0 - std::sqrt(0.5));
+      gp_Pnt b0(-ix, -hh, 0), b1(ix, -hh, 0), br(ix + r - k, -iy - r + k, 0);
+      gp_Pnt r0(hw, -iy, 0), r1(hw, iy, 0), tr(ix + r - k, iy + r - k, 0);
+      gp_Pnt t0(ix, hh, 0), t1(-ix, hh, 0), tl(-ix - r + k, iy + r - k, 0);
+      gp_Pnt l0(-hw, iy, 0), l1(-hw, -iy, 0), bl(-ix - r + k, -iy - r + k, 0);
+      wb.Add(BRepBuilderAPI_MakeEdge(b0, b1));
+      wb.Add(BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(b1, br, r0).Value()));
+      wb.Add(BRepBuilderAPI_MakeEdge(r0, r1));
+      wb.Add(BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(r1, tr, t0).Value()));
+      wb.Add(BRepBuilderAPI_MakeEdge(t0, t1));
+      wb.Add(BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(t1, tl, l0).Value()));
+      wb.Add(BRepBuilderAPI_MakeEdge(l0, l1));
+      wb.Add(BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(l1, bl, b0).Value()));
+      break;
+    }
+    case SMOL_SKETCH_CIRCLE: {
+      double r = params[0];
+      if (r <= 0) throw std::invalid_argument("circle radius must be positive");
+      gp_Circ circ(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), r);
+      wb.Add(BRepBuilderAPI_MakeEdge(circ));
+      break;
+    }
+    case SMOL_SKETCH_POLYGON: {
+      int sides = std::max(3, (int)std::lround(params[0]));
+      double r = params[1];
+      if (r <= 0) throw std::invalid_argument("polygon radius must be positive");
+      for (int i = 0; i < sides; i++) {
+        double a0 = 2.0 * smol::kPi * i / sides;
+        double a1 = 2.0 * smol::kPi * ((i + 1) % sides) / sides;
+        wb.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(r * std::cos(a0), r * std::sin(a0), 0),
+                                       gp_Pnt(r * std::cos(a1), r * std::sin(a1), 0)));
+      }
+      break;
+    }
+    case SMOL_SKETCH_SLOT: {
+      double len = params[0], w = params[1];
+      double r = w * 0.5, hl = len * 0.5;
+      if (len <= 0 || r <= 0) throw std::invalid_argument("slot params must be positive");
+      gp_Pnt p0(-hl, -r, 0), p1(hl, -r, 0), pr(hl + r, 0, 0), p2(hl, r, 0), p3(-hl, r, 0), pl(-hl - r, 0, 0);
+      wb.Add(BRepBuilderAPI_MakeEdge(p0, p1));
+      wb.Add(BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(p1, pr, p2).Value()));
+      wb.Add(BRepBuilderAPI_MakeEdge(p2, p3));
+      wb.Add(BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(p3, pl, p0).Value()));
+      break;
+    }
+    default:
+      throw std::invalid_argument("unknown sketch kind");
+  }
+  return wb.Wire();
+}
+
+SmolEditStatus smol_session_extrude_sketch(SmolSession* session, SmolSketchKind kind, const char* name,
+                                           const double params[4], const double planeOrigin[3],
+                                           const double planeNormal[3], double distance, uint32_t* outNodeId,
+                                           char* error, size_t errorLength) {
+  if (!session || !params || std::abs(distance) < 1e-6) return SMOL_EDIT_INVALID_ARG;
+  return runCatching(error, errorLength, [&]() -> SmolEditStatus {
+    TopoDS_Wire wire = buildSketchWire(kind, params);
+    TopoDS_Face face = BRepBuilderAPI_MakeFace(wire, Standard_True).Face();
+    TopoDS_Shape solid = BRepPrimAPI_MakePrism(face, gp_Vec(0, 0, distance)).Shape();
+
+    gp_Trsf xform;
+    if (planeNormal && (std::abs(planeNormal[0]) > 1e-6 || std::abs(planeNormal[1]) > 1e-6 ||
+                        planeNormal[2] < 0.0)) {
+      gp_Ax3 from(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1));
+      gp_Ax3 to(planeOrigin ? gp_Pnt(planeOrigin[0], planeOrigin[1], planeOrigin[2]) : gp_Pnt(0, 0, 0),
+                gp_Dir(planeNormal[0], planeNormal[1], planeNormal[2]));
+      xform.SetTransformation(to, from);
+    } else if (planeOrigin) {
+      xform.SetTranslation(gp_Vec(planeOrigin[0], planeOrigin[1], planeOrigin[2]));
+    }
+
+    session->pushUndo();
+    smol::SessionNode node;
+    node.parent = -1;
+    node.depth = 0;
+    node.name = (name && name[0]) ? name : "Extrude " + std::to_string(session->nodes.size() + 1);
+    node.shape = solid;
+    node.local = xform;
+    node.version = session->nextVersion++;
+    uint32_t id = (uint32_t)session->nodes.size();
+    session->nodes.push_back(std::move(node));
+    if (outNodeId) *outNodeId = id;
+    return SMOL_EDIT_OK;
+  });
+}
+
+SmolEditStatus smol_session_revolve_sketch(SmolSession* session, SmolSketchKind kind, const char* name,
+                                           const double params[4], double offsetX, double offsetZ, double angleDeg,
+                                           uint32_t* outNodeId, char* error, size_t errorLength) {
+  if (!session || !params || angleDeg <= 0.0 || angleDeg > 360.0) return SMOL_EDIT_INVALID_ARG;
+  return runCatching(error, errorLength, [&]() -> SmolEditStatus {
+    TopoDS_Wire wire = buildSketchWire(kind, params);
+    // Rotate sketch wire from XY plane onto XZ plane and offset from Z axis.
+    gp_Trsf toXZ;
+    toXZ.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), smol::kPi * 0.5);
+    gp_Trsf shift;
+    shift.SetTranslation(gp_Vec(offsetX, 0, offsetZ));
+    shift.Multiply(toXZ);
+    TopoDS_Wire placedWire = TopoDS::Wire(BRepBuilderAPI_Transform(wire, shift, Standard_True).Shape());
+    TopoDS_Face face = BRepBuilderAPI_MakeFace(placedWire, Standard_True).Face();
+    gp_Ax1 axis(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1));
+    TopoDS_Shape solid = BRepPrimAPI_MakeRevol(face, axis, angleDeg * smol::kPi / 180.0).Shape();
+
+    session->pushUndo();
+    smol::SessionNode node;
+    node.parent = -1;
+    node.depth = 0;
+    node.name = (name && name[0]) ? name : "Revolve " + std::to_string(session->nodes.size() + 1);
+    node.shape = solid;
+    node.version = session->nextVersion++;
+    uint32_t id = (uint32_t)session->nodes.size();
+    session->nodes.push_back(std::move(node));
+    if (outNodeId) *outNodeId = id;
+    return SMOL_EDIT_OK;
+  });
+}
+
+SmolEditStatus smol_session_loft_circle_to_rect(SmolSession* session, const char* name, double bottomRadius,
+                                                double rectW, double rectH, double height, uint32_t* outNodeId,
+                                                char* error, size_t errorLength) {
+  if (!session || bottomRadius <= 0 || rectW <= 0 || rectH <= 0 || height <= 0) return SMOL_EDIT_INVALID_ARG;
+  return runCatching(error, errorLength, [&]() -> SmolEditStatus {
+    double cParams[4] = {bottomRadius, 0, 0, 0};
+    double rParams[4] = {rectW, rectH, 0, 0};
+    TopoDS_Wire wBottom = buildSketchWire(SMOL_SKETCH_CIRCLE, cParams);
+    gp_Trsf lift;
+    lift.SetTranslation(gp_Vec(0, 0, height));
+    TopoDS_Wire wTop =
+        TopoDS::Wire(BRepBuilderAPI_Transform(buildSketchWire(SMOL_SKETCH_RECT, rParams), lift, Standard_True).Shape());
+
+    BRepOffsetAPI_ThruSections loft(Standard_True, Standard_False);
+    loft.AddWire(wBottom);
+    loft.AddWire(wTop);
+    loft.Build();
+    if (!loft.IsDone()) {
+      smol::writeError(error, errorLength, "loft operation failed");
+      return SMOL_EDIT_FAILED;
+    }
+
+    session->pushUndo();
+    smol::SessionNode node;
+    node.parent = -1;
+    node.depth = 0;
+    node.name = (name && name[0]) ? name : "Loft " + std::to_string(session->nodes.size() + 1);
+    node.shape = loft.Shape();
+    node.version = session->nextVersion++;
+    uint32_t id = (uint32_t)session->nodes.size();
+    session->nodes.push_back(std::move(node));
+    if (outNodeId) *outNodeId = id;
+    return SMOL_EDIT_OK;
+  });
+}
+
+SmolEditStatus smol_session_sweep_pipe(SmolSession* session, const char* name, double radius, const double* points,
+                                       uint32_t pointCount, uint32_t* outNodeId, char* error, size_t errorLength) {
+  if (!session || !points || radius <= 0 || pointCount < 2) return SMOL_EDIT_INVALID_ARG;
+  return runCatching(error, errorLength, [&]() -> SmolEditStatus {
+    TColgp_Array1OfPnt arr(1, (int)pointCount);
+    for (uint32_t i = 0; i < pointCount; i++) {
+      arr.SetValue((int)i + 1, gp_Pnt(points[3 * i], points[3 * i + 1], points[3 * i + 2]));
+    }
+    Handle(Geom_BSplineCurve) curve = GeomAPI_PointsToBSpline(arr).Curve();
+    if (curve.IsNull()) {
+      smol::writeError(error, errorLength, "failed to fit sweep path curve");
+      return SMOL_EDIT_FAILED;
+    }
+    TopoDS_Edge pathEdge = BRepBuilderAPI_MakeEdge(curve);
+    TopoDS_Wire spine = BRepBuilderAPI_MakeWire(pathEdge);
+
+    // Build circular profile perpendicular to the path tangent at start point.
+    gp_Pnt p0;
+    gp_Vec t0;
+    curve->D1(curve->FirstParameter(), p0, t0);
+    if (t0.Magnitude() < 1e-12) {
+      smol::writeError(error, errorLength, "degenerate sweep tangent");
+      return SMOL_EDIT_FAILED;
+    }
+    gp_Circ profileCirc(gp_Ax2(p0, gp_Dir(t0)), radius);
+    TopoDS_Wire profileWire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(profileCirc));
+    TopoDS_Face profileFace = BRepBuilderAPI_MakeFace(profileWire, Standard_True).Face();
+
+    BRepOffsetAPI_MakePipe pipe(spine, profileFace);
+    pipe.Build();
+    if (!pipe.IsDone()) {
+      smol::writeError(error, errorLength, "sweep pipe failed");
+      return SMOL_EDIT_FAILED;
+    }
+
+    session->pushUndo();
+    smol::SessionNode node;
+    node.parent = -1;
+    node.depth = 0;
+    node.name = (name && name[0]) ? name : "Sweep " + std::to_string(session->nodes.size() + 1);
+    node.shape = pipe.Shape();
+    node.version = session->nextVersion++;
+    uint32_t id = (uint32_t)session->nodes.size();
+    session->nodes.push_back(std::move(node));
+    if (outNodeId) *outNodeId = id;
     return SMOL_EDIT_OK;
   });
 }

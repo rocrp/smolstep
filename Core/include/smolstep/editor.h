@@ -148,6 +148,31 @@ SmolEditStatus smol_session_pick_face(SmolSession* session, uint32_t nodeId, con
                                       const double rayDir[3], uint32_t* outFaceIndex, double outPoint[3],
                                       double outNormal[3], char* error, size_t errorLength);
 
+// Module 4: 2D Sketch Profiles -> 3D Solid Creation (Extrude, Revolve, Loft, Sweep)
+typedef enum {
+  SMOL_SKETCH_RECT = 0,          // params: [width, height, 0, 0]
+  SMOL_SKETCH_ROUNDED_RECT = 1,  // params: [width, height, cornerRadius, 0]
+  SMOL_SKETCH_CIRCLE = 2,        // params: [radius, 0, 0, 0]
+  SMOL_SKETCH_POLYGON = 3,       // params: [sides, circumRadius, 0, 0]
+  SMOL_SKETCH_SLOT = 4,          // params: [centerDistance, width, 0, 0]
+} SmolSketchKind;
+
+SmolEditStatus smol_session_extrude_sketch(SmolSession* session, SmolSketchKind kind, const char* name,
+                                           const double params[4], const double planeOrigin[3],
+                                           const double planeNormal[3], double distance, uint32_t* outNodeId,
+                                           char* error, size_t errorLength);
+
+SmolEditStatus smol_session_revolve_sketch(SmolSession* session, SmolSketchKind kind, const char* name,
+                                           const double params[4], double offsetX, double offsetZ, double angleDeg,
+                                           uint32_t* outNodeId, char* error, size_t errorLength);
+
+SmolEditStatus smol_session_loft_circle_to_rect(SmolSession* session, const char* name, double bottomRadius,
+                                                double rectW, double rectH, double height, uint32_t* outNodeId,
+                                                char* error, size_t errorLength);
+
+SmolEditStatus smol_session_sweep_pipe(SmolSession* session, const char* name, double radius, const double* points,
+                                       uint32_t pointCount, uint32_t* outNodeId, char* error, size_t errorLength);
+
 // Exact B-Rep measurements
 SmolEditStatus smol_session_measure_node(SmolSession* session, uint32_t nodeId, SmolMeasurement* outMeasure,
                                          char* error, size_t errorLength);

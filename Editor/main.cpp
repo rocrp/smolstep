@@ -181,6 +181,33 @@ static void handleCommand(SmolSession* session, xpc_object_t req, xpc_object_t r
       xpc_dictionary_set_double(reply, "ny", norm[1]);
       xpc_dictionary_set_double(reply, "nz", norm[2]);
     }
+  } else if (cmd == "extrude_sketch") {
+    double params[4] = {getD(req, "p0"), getD(req, "p1"), getD(req, "p2"), getD(req, "p3")};
+    double origin[3] = {getD(req, "ox"), getD(req, "oy"), getD(req, "oz")};
+    double normal[3] = {getD(req, "nx"), getD(req, "ny"), getD(req, "nz", 1.0)};
+    status = smol_session_extrude_sketch(session, (SmolSketchKind)getI(req, "kind"), getS(req, "name"), params,
+                                         origin, normal, getD(req, "distance", 10.0), &outNodeId, error, sizeof error);
+    shouldExportBlob = (status == SMOL_EDIT_OK);
+  } else if (cmd == "revolve_sketch") {
+    double params[4] = {getD(req, "p0"), getD(req, "p1"), getD(req, "p2"), getD(req, "p3")};
+    status = smol_session_revolve_sketch(session, (SmolSketchKind)getI(req, "kind"), getS(req, "name"), params,
+                                         getD(req, "offsetX", 20.0), getD(req, "offsetZ", 0.0),
+                                         getD(req, "angle", 360.0), &outNodeId, error, sizeof error);
+    shouldExportBlob = (status == SMOL_EDIT_OK);
+  } else if (cmd == "loft_circle_to_rect") {
+    status = smol_session_loft_circle_to_rect(session, getS(req, "name"), getD(req, "radius", 12.0),
+                                              getD(req, "width", 28.0), getD(req, "depth", 18.0),
+                                              getD(req, "height", 26.0), &outNodeId, error, sizeof error);
+    shouldExportBlob = (status == SMOL_EDIT_OK);
+  } else if (cmd == "sweep_pipe") {
+    double pts[12] = {getD(req, "x0", 0),   getD(req, "y0", 0),   getD(req, "z0", 0),
+                      getD(req, "x1", 0),   getD(req, "y1", 0),   getD(req, "z1", 20),
+                      getD(req, "x2", 20),  getD(req, "y2", 10),  getD(req, "z2", 30),
+                      getD(req, "x3", 40),  getD(req, "y3", 0),   getD(req, "z3", 25)};
+    uint32_t count = (uint32_t)getI(req, "count", 4);
+    status = smol_session_sweep_pipe(session, getS(req, "name"), getD(req, "radius", 4.0), pts, count, &outNodeId,
+                                     error, sizeof error);
+    shouldExportBlob = (status == SMOL_EDIT_OK);
   } else if (cmd == "measure") {
     SmolMeasurement m{};
     status = smol_session_measure_node(session, (uint32_t)getI(req, "nodeId"), &m, error, sizeof error);

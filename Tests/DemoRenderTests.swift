@@ -66,13 +66,25 @@ final class DemoRenderTests: XCTestCase {
         try shot("04_fillet", out: "09_section_and_xray", yaw: -.pi / 4.2, pitch: .pi / 4.8,
                  xray: false, section: SectionSettings(enabled: true, axis: 1, position: 0.52, flipped: false),
                  distanceScale: 1.08)
+        if FileManager.default.fileExists(atPath: dir.appending(path: "09_sketch_extrude.smolblob").path) {
+            try shot("09_sketch_extrude", out: "12_sketch_extrude", yaw: -.pi / 3.8, pitch: .pi / 4.8, distanceScale: 1.08)
+        }
+        if FileManager.default.fileExists(atPath: dir.appending(path: "10_revolve.smolblob").path) {
+            try shot("10_revolve", out: "13_revolve_profile", yaw: -.pi / 3.2, pitch: .pi / 5.0, distanceScale: 1.1)
+        }
+        if FileManager.default.fileExists(atPath: dir.appending(path: "11_loft.smolblob").path) {
+            try shot("11_loft", out: "14_loft_transition", yaw: -.pi / 3.6, pitch: .pi / 5.4, distanceScale: 1.1)
+        }
+        if FileManager.default.fileExists(atPath: dir.appending(path: "12_sweep_pipe.smolblob").path) {
+            try shot("12_sweep_pipe", out: "15_sweep_pipe", yaw: -.pi / 3.8, pitch: .pi / 5.2, distanceScale: 1.1)
+        }
         if FileManager.default.fileExists(atPath: dir.appending(path: "08_fixture.smolblob").path) {
             try shot("08_fixture", out: "10_step_assembly_exploded", yaw: -.pi / 3.6, pitch: .pi / 5.2,
                      showGrid: false, explode: 0.65, distanceScale: 1.08)
             try shot("08_fixture", out: "11_step_assembly_top", showGrid: false, preset: .top, distanceScale: 1.05)
         }
 
-        // Smooth 96-frame video demo: primitives -> boolean -> fillet -> split -> explode orbit
+        // Smooth video demo: primitives -> boolean -> fillet -> split -> patterns -> sketch/revolve/loft/sweep -> explode
         var frameIndex = 0
         func renderOrbit(blob: String, frames: Int, yawStart: Float, yawSpan: Float, pitch: Float,
                          explodeFrom: Float = 0, explodeTo: Float = 0, showGrid: Bool = true,
@@ -99,13 +111,25 @@ final class DemoRenderTests: XCTestCase {
             }
         }
 
-        try renderOrbit(blob: "02_primitives", frames: 20, yawStart: -1.1, yawSpan: 0.9, pitch: 0.56)
-        try renderOrbit(blob: "03_boolean", frames: 16, yawStart: -0.9, yawSpan: 0.7, pitch: 0.62, selectFirst: true)
-        try renderOrbit(blob: "04_fillet", frames: 16, yawStart: -0.8, yawSpan: 0.8, pitch: 0.58)
-        try renderOrbit(blob: "05_split", frames: 16, yawStart: -1.0, yawSpan: 0.75, pitch: 0.52, selectFirst: true)
-        try renderOrbit(blob: "06_patterns", frames: 16, yawStart: -0.9, yawSpan: 0.9, pitch: 0.68)
+        try renderOrbit(blob: "02_primitives", frames: 16, yawStart: -1.1, yawSpan: 0.9, pitch: 0.56)
+        try renderOrbit(blob: "03_boolean", frames: 14, yawStart: -0.9, yawSpan: 0.7, pitch: 0.62, selectFirst: true)
+        try renderOrbit(blob: "04_fillet", frames: 14, yawStart: -0.8, yawSpan: 0.8, pitch: 0.58)
+        try renderOrbit(blob: "05_split", frames: 14, yawStart: -1.0, yawSpan: 0.75, pitch: 0.52, selectFirst: true)
+        try renderOrbit(blob: "06_patterns", frames: 14, yawStart: -0.9, yawSpan: 0.9, pitch: 0.68)
+        if FileManager.default.fileExists(atPath: dir.appending(path: "09_sketch_extrude.smolblob").path) {
+            try renderOrbit(blob: "09_sketch_extrude", frames: 14, yawStart: -0.9, yawSpan: 0.8, pitch: 0.60)
+        }
+        if FileManager.default.fileExists(atPath: dir.appending(path: "10_revolve.smolblob").path) {
+            try renderOrbit(blob: "10_revolve", frames: 14, yawStart: -1.2, yawSpan: 1.0, pitch: 0.60)
+        }
+        if FileManager.default.fileExists(atPath: dir.appending(path: "11_loft.smolblob").path) {
+            try renderOrbit(blob: "11_loft", frames: 14, yawStart: -0.9, yawSpan: 1.0, pitch: 0.55)
+        }
+        if FileManager.default.fileExists(atPath: dir.appending(path: "12_sweep_pipe.smolblob").path) {
+            try renderOrbit(blob: "12_sweep_pipe", frames: 14, yawStart: -1.0, yawSpan: 1.0, pitch: 0.55)
+        }
         if FileManager.default.fileExists(atPath: dir.appending(path: "08_fixture.smolblob").path) {
-            try renderOrbit(blob: "08_fixture", frames: 24, yawStart: -1.0, yawSpan: 1.1, pitch: 0.58,
+            try renderOrbit(blob: "08_fixture", frames: 20, yawStart: -1.0, yawSpan: 1.1, pitch: 0.58,
                             explodeFrom: 0.0, explodeTo: 0.75, showGrid: false)
         }
     }
