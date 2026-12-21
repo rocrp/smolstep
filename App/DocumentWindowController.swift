@@ -20,6 +20,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     private let parameters = ParametersStore()
     private var isRestoringParameters = false
     private var parametersDirty = false
+    private var parameterEditGeneration: UInt64 = 0
     private var contentKey: String?
     private var keyMonitor: Any?
     private let explodeSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
@@ -80,6 +81,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             guard let self else { return }
             self.viewerController.parametersPanel.reload()
             if !self.isRestoringParameters, let d = self.document_ {
+                self.parameterEditGeneration &+= 1
                 self.parametersDirty = true
                 d.isDirty = true
                 self.window?.isDocumentEdited = true
@@ -361,12 +363,14 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
     }
 
-    private func saveSidecar(for modelURL: URL) throws {
+    private func saveSidecar(for modelURL: URL, savedParamGen: UInt64) throws {
         guard let d = document_ else { return }
         for url in SavedState.historyURLs(forPath: modelURL, contentKey: contentKey) {
             try d.featureHistory.saveJSON(to: url, parameters: parameters.parameters)
         }
-        parametersDirty = false
+        if parameterEditGeneration == savedParamGen {
+            parametersDirty = false
+        }
     }
 
     private func runEdit(label: String? = nil,
@@ -539,6 +543,8 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             guard let self else { return }
             await self.pendingEditTask?.value
             do {
+                let savedEditGen = self.editGeneration
+                let savedParamGen = self.parameterEditGeneration
                 let ext = url.pathExtension.lowercased()
                 let isEditableCAD = (ext == "step" || ext == "stp" || ext == "igs" || ext == "iges")
                 if isEditableCAD {
@@ -550,12 +556,17 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                         try ImportClient.contentKey(of: url)
                     }.value
                 }
-                try self.saveSidecar(for: url)
-                self.document_?.isDirty = false
-                self.window?.isDocumentEdited = false
-                if self.closeAfterSave {
+                try self.saveSidecar(for: url, savedParamGen: savedParamGen)
+                let hasNewerEdits = (self.editGeneration != savedEditGen || self.parameterEditGeneration != savedParamGen)
+                if !hasNewerEdits {
+                    self.document_?.isDirty = false
+                    self.window?.isDocumentEdited = false
+                    if self.closeAfterSave {
+                        self.closeAfterSave = false
+                        self.window?.close()
+                    }
+                } else {
                     self.closeAfterSave = false
-                    self.window?.close()
                 }
             } catch {
                 self.closeAfterSave = false
@@ -638,6 +649,8 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             Task { @MainActor in
                 await self.pendingEditTask?.value
                 do {
+                    let savedEditGen = self.editGeneration
+                    let savedParamGen = self.parameterEditGeneration
                     let client = try await self.ensureEditor()
                     try await client.export(to: dest, format: format)
                     if updateURL {
@@ -648,12 +661,17 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                         self.contentKey = try await Task.detached(priority: .utility) {
                             try ImportClient.contentKey(of: dest)
                         }.value
-                        try self.saveSidecar(for: dest)
-                        self.document_?.isDirty = false
-                        self.window?.isDocumentEdited = false
-                        if self.closeAfterSave {
+                        try self.saveSidecar(for: dest, savedParamGen: savedParamGen)
+                        let hasNewerEdits = (self.editGeneration != savedEditGen || self.parameterEditGeneration != savedParamGen)
+                        if !hasNewerEdits {
+                            self.document_?.isDirty = false
+                            self.window?.isDocumentEdited = false
+                            if self.closeAfterSave {
+                                self.closeAfterSave = false
+                                self.window?.close()
+                            }
+                        } else {
                             self.closeAfterSave = false
-                            self.window?.close()
                         }
                     }
                 } catch {
