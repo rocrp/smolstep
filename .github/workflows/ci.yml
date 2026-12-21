@@ -59,7 +59,8 @@ jobs:
             -only-testing:SmolStepTests/ExplodeTests \
             -only-testing:SmolStepTests/DemoRenderTests \
             -only-testing:SmolStepTests/UICaptureTests \
-            -only-testing:SmolStepTests/WorkflowVideoTests test
+            -only-testing:SmolStepTests/WorkflowVideoTests \
+            -only-testing:SmolStepTests/TutorialVideosTests test
       - name: Encode demo video and GIF
         if: always()
         run: |
@@ -68,6 +69,17 @@ jobs:
           cp -f "$DEMO_DIR"/*.png "$RUNNER_TEMP/demo_out/" 2>/dev/null || true
           cp -f "$DEMO_DIR"/ui/*.png "$RUNNER_TEMP/demo_out/" 2>/dev/null || true
           command -v ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+          if [ -d "$DEMO_DIR/tutorials" ]; then
+            mkdir -p "$RUNNER_TEMP/demo_out/tutorials"
+            cp -f "$DEMO_DIR/tutorials"/tutorial_*_thumb.png "$RUNNER_TEMP/demo_out/tutorials/" 2>/dev/null || true
+            for i in $(seq -w 1 20); do
+              if [ -d "$DEMO_DIR/tutorials/t$i" ]; then
+                ffmpeg -y -framerate 15 -i "$DEMO_DIR/tutorials/t$i/f_%04d.png" \
+                  -c:v libx264 -pix_fmt yuv420p -crf 24 -movflags +faststart \
+                  "$RUNNER_TEMP/demo_out/tutorials/tutorial_$i.mp4" 2>/dev/null || true
+              fi
+            done
+          fi
           if [ -d "$DEMO_DIR/walkthrough" ] && ls "$DEMO_DIR/walkthrough"/wf_*.png >/dev/null 2>&1; then
             ffmpeg -y -framerate 15 -i "$DEMO_DIR/walkthrough/wf_%04d.png" \
               -c:v libx264 -pix_fmt yuv420p -crf 22 -movflags +faststart \
@@ -80,7 +92,7 @@ jobs:
             ffmpeg -y -framerate 24 -i "$DEMO_DIR/frames/frame_%04d.png" \
               -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$RUNNER_TEMP/demo_out/smolstep_editor_demo.mp4"
           fi
-          ls -lh "$RUNNER_TEMP/demo_out"
+          ls -lh "$RUNNER_TEMP/demo_out" "$RUNNER_TEMP/demo_out/tutorials" 2>/dev/null || true
       - name: Upload visual review artifacts
         if: always()
         uses: actions/upload-artifact@v4
