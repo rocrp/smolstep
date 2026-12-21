@@ -173,6 +173,11 @@ SmolEditStatus smol_session_loft_circle_to_rect(SmolSession* session, const char
 SmolEditStatus smol_session_sweep_pipe(SmolSession* session, const char* name, double radius, const double* points,
                                        uint32_t pointCount, uint32_t* outNodeId, char* error, size_t errorLength);
 
+// Module 5: Fusion 360-style 1-click Hole / Counterbore tool
+SmolEditStatus smol_session_add_hole(SmolSession* session, uint32_t nodeId, const double center[3],
+                                     const double dir[3], double diameter, double depth, double cboreDiameter,
+                                     double cboreDepth, char* error, size_t errorLength);
+
 // Exact B-Rep measurements
 SmolEditStatus smol_session_measure_node(SmolSession* session, uint32_t nodeId, SmolMeasurement* outMeasure,
                                          char* error, size_t errorLength);

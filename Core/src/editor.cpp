@@ -1948,4 +1948,49 @@ SmolEditStatus smol_session_sweep_pipe(SmolSession* session, const char* name, d
   });
 }
 
+SmolEditStatus smol_session_add_hole(SmolSession* session, uint32_t nodeId, const double center[3],
+                                     const double dir[3], double diameter, double depth, double cboreDiameter,
+                                     double cboreDepth, char* error, size_t errorLength) {
+  if (!session || !center || !dir || diameter <= 0.0 || depth <= 0.0) return SMOL_EDIT_INVALID_ARG;
+  if (nodeId >= session->nodes.size()) {
+    smol::writeError(error, errorLength, "node not found");
+    return SMOL_EDIT_NOT_FOUND;
+  }
+  double len = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+  if (len < 1e-12) return SMOL_EDIT_INVALID_ARG;
+  return runCatching(error, errorLength, [&]() -> SmolEditStatus {
+    TopoDS_Shape ws = session->worldShape(nodeId);
+    if (ws.IsNull()) {
+      smol::writeError(error, errorLength, "select a solid part to drill");
+      return SMOL_EDIT_FAILED;
+    }
+    gp_Pnt p(center[0], center[1], center[2]);
+    gp_Dir d(dir[0], dir[1], dir[2]);
+    gp_Ax2 ax(p, d);
+    // Main bore cylinder (extended slightly backward to guarantee clean coplanar cut)
+    gp_Pnt startP = p.Translated(gp_Vec(d) * (-0.01));
+    TopoDS_Shape tool = BRepPrimAPI_MakeCylinder(gp_Ax2(startP, d), diameter * 0.5, depth + 0.01).Shape();
+    if (cboreDiameter > diameter && cboreDepth > 0.0) {
+      TopoDS_Shape cbore =
+          BRepPrimAPI_MakeCylinder(gp_Ax2(startP, d), cboreDiameter * 0.5, cboreDepth + 0.01).Shape();
+      BRepAlgoAPI_Fuse fuseTool(tool, cbore);
+      fuseTool.Build();
+      if (fuseTool.IsDone()) tool = fuseTool.Shape();
+    }
+    BRepAlgoAPI_Cut cut(ws, tool);
+    cut.Build();
+    if (!cut.IsDone()) {
+      smol::writeError(error, errorLength, "hole cut operation failed");
+      return SMOL_EDIT_FAILED;
+    }
+    session->pushUndo();
+    session->nodes[nodeId].shape = cut.Shape();
+    session->nodes[nodeId].local = gp_Trsf();
+    session->nodes[nodeId].faceColors.clear();
+    session->nodes[nodeId].version = session->nextVersion++;
+    (void)ax;
+    return SMOL_EDIT_OK;
+  });
+}
+
 }  // extern "C"

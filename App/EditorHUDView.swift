@@ -59,9 +59,12 @@ final class EditorHUDView: NSView {
     private let topRightBox = NSVisualEffectView()
     private let contextBox = NSVisualEffectView()
     private let contextStack = NSStackView()
+    private let historyBox = NSVisualEffectView()
+    private let historyStack = NSStackView()
 
     private var gridButton: NSButton?
     private var edgesButton: NSButton?
+    private var fxButton: NSButton?
     private var submenuTopConstraint: NSLayoutConstraint?
 
     override init(frame frameRect: NSRect) {
@@ -72,6 +75,7 @@ final class EditorHUDView: NSView {
         setupTopLeft()
         setupTopRight()
         setupContextBar()
+        setupHistoryBar()
         updateState(selectionCount: 0, canUndo: false, canRedo: false, showGrid: true, showEdges: true)
         showMenu(for: nil)
     }
@@ -82,7 +86,7 @@ final class EditorHUDView: NSView {
     /// Pass-through hit testing so empty areas never block 3D orbit/pan/pick.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
-        for panel in [railBox, submenuBox, topLeftBox, topRightBox, contextBox] where !panel.isHidden {
+        for panel in [railBox, submenuBox, topLeftBox, topRightBox, contextBox, historyBox] where !panel.isHidden {
             if panel.frame.contains(local) {
                 return super.hitTest(point)
             }
@@ -248,9 +252,17 @@ final class EditorHUDView: NSView {
         modeLabel.font = .systemFont(ofSize: 12, weight: .semibold)
         modeLabel.textColor = NSColor(srgbRed: 0.14, green: 0.14, blue: 0.16, alpha: 1)
 
-        let stack = NSStackView(views: [undoButton, redoButton, hairline(vertical: true), modeLabel])
-        stack.spacing = 6
-        stack.edgeInsets = NSEdgeInsets(top: 5, left: 8, bottom: 5, right: 12)
+        let searchBtn = makePillButton("", symbol: "magnifyingglass", actionID: "open_palette", width: 26)
+        searchBtn.toolTip = "Search Commands (S)"
+        let fx = makePillButton("fx", actionID: "toggle_parameters", width: 28, paddingH: 4)
+        fx.font = .systemFont(ofSize: 12, weight: .bold)
+        fx.toolTip = "User Parameters (fx)"
+        fxButton = fx
+
+        let stack = NSStackView(views: [undoButton, redoButton, hairline(vertical: true), modeLabel,
+                                        hairline(vertical: true), searchBtn, fx])
+        stack.spacing = 5
+        stack.edgeInsets = NSEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
         stack.translatesAutoresizingMaskIntoConstraints = false
         topLeftBox.addSubview(stack)
         addSubview(topLeftBox)
@@ -314,7 +326,62 @@ final class EditorHUDView: NSView {
         ])
     }
 
-    func updateState(selectionCount: Int, canUndo: Bool, canRedo: Bool, showGrid: Bool, showEdges: Bool) {
+    private func setupHistoryBar() {
+        stylePanel(historyBox, cornerRadius: 10)
+        historyBox.isHidden = true
+        historyStack.orientation = .horizontal
+        historyStack.spacing = 4
+        historyStack.alignment = .centerY
+        historyStack.edgeInsets = NSEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+        historyStack.translatesAutoresizingMaskIntoConstraints = false
+        historyBox.addSubview(historyStack)
+        addSubview(historyBox)
+        NSLayoutConstraint.activate([
+            historyStack.leadingAnchor.constraint(equalTo: historyBox.leadingAnchor),
+            historyStack.trailingAnchor.constraint(equalTo: historyBox.trailingAnchor),
+            historyStack.topAnchor.constraint(equalTo: historyBox.topAnchor),
+            historyStack.bottomAnchor.constraint(equalTo: historyBox.bottomAnchor),
+            historyBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            historyBox.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -18),
+        ])
+    }
+
+    func updateHistory(_ labels: [String]) {
+        historyStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        guard !labels.isEmpty else {
+            historyBox.isHidden = true
+            return
+        }
+        historyBox.isHidden = false
+        let icon = NSImageView()
+        icon.image = makeIconSymbol("clock.arrow.circlepath", size: 11.5, weight: .medium)
+        icon.contentTintColor = NSColor(srgbRed: 0.45, green: 0.45, blue: 0.50, alpha: 1)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        historyStack.addArrangedSubview(icon)
+
+        let shown = labels.suffix(5)
+        for (i, step) in shown.enumerated() {
+            if i > 0 {
+                let arrow = NSTextField(labelWithString: "›")
+                arrow.font = .systemFont(ofSize: 11, weight: .medium)
+                arrow.textColor = NSColor(srgbRed: 0.62, green: 0.62, blue: 0.66, alpha: 1)
+                historyStack.addArrangedSubview(arrow)
+            }
+            let isLast = (i == shown.count - 1)
+            let chip = NSTextField(labelWithString: step)
+            chip.font = .systemFont(ofSize: 11, weight: isLast ? .semibold : .regular)
+            chip.textColor = isLast ? accent : NSColor(srgbRed: 0.34, green: 0.34, blue: 0.38, alpha: 1)
+            if isLast {
+                chip.wantsLayer = true
+                chip.layer?.cornerRadius = 5
+                chip.layer?.backgroundColor = accent.withAlphaComponent(0.11).cgColor
+            }
+            historyStack.addArrangedSubview(chip)
+        }
+    }
+
+    func updateState(selectionCount: Int, canUndo: Bool, canRedo: Bool, showGrid: Bool, showEdges: Bool,
+                     parametersOpen: Bool = false) {
         undoButton.isEnabled = canUndo
         redoButton.isEnabled = canRedo
         let enabledColor = NSColor(srgbRed: 0.14, green: 0.14, blue: 0.16, alpha: 1)
@@ -324,6 +391,8 @@ final class EditorHUDView: NSView {
 
         gridButton?.contentTintColor = showGrid ? accent : NSColor(srgbRed: 0.45, green: 0.45, blue: 0.48, alpha: 1)
         edgesButton?.contentTintColor = showEdges ? accent : NSColor(srgbRed: 0.45, green: 0.45, blue: 0.48, alpha: 1)
+        fxButton?.contentTintColor = parametersOpen ? accent : enabledColor
+        fxButton?.layer?.backgroundColor = parametersOpen ? accent.withAlphaComponent(0.12).cgColor : NSColor.clear.cgColor
 
         contextStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if selectionCount == 0 {
@@ -331,6 +400,7 @@ final class EditorHUDView: NSView {
         } else if selectionCount == 1 {
             contextBox.isHidden = false
             contextStack.addArrangedSubview(makePillButton("Extrude", symbol: "arrow.up.to.line", actionID: "extrude_face"))
+            contextStack.addArrangedSubview(makePillButton("Hole", symbol: "circle.circle.fill", actionID: "add_hole"))
             contextStack.addArrangedSubview(makePillButton("Fillet", symbol: "circle.bottomhalf.filled", actionID: "fillet"))
             contextStack.addArrangedSubview(makePillButton("Chamfer", symbol: "diamond", actionID: "chamfer"))
             contextStack.addArrangedSubview(makePillButton("Shell", symbol: "cube.transparent", actionID: "shell"))
@@ -475,6 +545,7 @@ final class EditorHUDView: NSView {
         case .tools:
             return [
                 ActionItem(title: "Extrude Face (Push/Pull)", symbol: "arrow.up.to.line", shortcut: "", id: "extrude_face"),
+                ActionItem(title: "Hole / Counterbore", symbol: "circle.circle.fill", shortcut: "", id: "add_hole"),
                 ActionItem(title: "Fillet Edges", symbol: "circle.bottomhalf.filled", shortcut: "", id: "fillet"),
                 ActionItem(title: "Chamfer Edges", symbol: "diamond", shortcut: "", id: "chamfer"),
                 ActionItem(title: "Shell / Hollow", symbol: "cube.transparent", shortcut: "", id: "shell"),

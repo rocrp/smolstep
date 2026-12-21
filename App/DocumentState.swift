@@ -47,6 +47,7 @@ final class DocumentState {
     var canUndo = false { didSet { notify(.scene) } }
     var canRedo = false { didSet { notify(.scene) } }
     var isDirty = false { didSet { notify(.scene) } }
+    var historyLabels: [String] = [] { didSet { notify(.scene) } }
     var lastMeasurement: PartMeasurement? { didSet { notify(.selection) } }
 
     private var layout: ExplodeLayout

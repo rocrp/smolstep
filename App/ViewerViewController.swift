@@ -20,6 +20,9 @@ final class ViewerViewController: NSViewController {
     }
 
     let hud = EditorHUDView(frame: .zero)
+    let commandPalette = CommandPaletteView(frame: .zero)
+    let parametersPanel = ParametersPanelView(frame: .zero)
+    var onAddParameter: (() -> Void)?
     private let metalView = ViewerMTKView(frame: .zero, device: nil)
     private var renderer: Renderer?
     private let status = NSStackView()
@@ -40,6 +43,19 @@ final class ViewerViewController: NSViewController {
 
         hud.onAction = onHUDAction
         root.addSubview(hud)
+
+        commandPalette.isHidden = true
+        commandPalette.onSelect = { [weak self] id in self?.onHUDAction?(id) }
+        commandPalette.onDismiss = { [weak self] in self?.commandPalette.isHidden = true }
+        root.addSubview(commandPalette)
+
+        parametersPanel.isHidden = true
+        parametersPanel.onAddParameter = { [weak self] in self?.onAddParameter?() }
+        parametersPanel.onClose = { [weak self] in
+            self?.parametersPanel.isHidden = true
+            self?.refreshHUDState()
+        }
+        root.addSubview(parametersPanel)
 
         spinner.style = .spinning
         statusLabel.alignment = .center
@@ -71,6 +87,10 @@ final class ViewerViewController: NSViewController {
             hud.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             hud.topAnchor.constraint(equalTo: root.topAnchor),
             hud.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            commandPalette.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            commandPalette.topAnchor.constraint(equalTo: root.topAnchor, constant: 120),
+            parametersPanel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+            parametersPanel.topAnchor.constraint(equalTo: root.topAnchor, constant: 62),
             status.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             status.centerYAnchor.constraint(equalTo: root.centerYAnchor),
             status.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
@@ -82,6 +102,32 @@ final class ViewerViewController: NSViewController {
             sizeBox.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
         ])
         view = root
+    }
+
+    func toggleCommandPalette() {
+        let show = commandPalette.isHidden
+        commandPalette.isHidden = !show
+        if show {
+            commandPalette.setQuery("")
+            commandPalette.focusInput()
+        }
+    }
+
+    func toggleParametersPanel() {
+        parametersPanel.isHidden.toggle()
+        if !parametersPanel.isHidden { parametersPanel.reload() }
+        refreshHUDState()
+    }
+
+    private func refreshHUDState() {
+        guard let document else { return }
+        hud.updateState(selectionCount: document.selectedNodes.count,
+                        canUndo: document.canUndo,
+                        canRedo: document.canRedo,
+                        showGrid: document.showGrid,
+                        showEdges: document.showEdges,
+                        parametersOpen: !parametersPanel.isHidden)
+        hud.updateHistory(document.historyLabels)
     }
 
     func showProgress(_ message: String) {
@@ -144,13 +190,9 @@ final class ViewerViewController: NSViewController {
             renderer.camera.sceneRadius = max(document.model.radius, simd_length(hi - lo) / 2, 10)
             metalView.needsDisplay = true
         }
-        hud.updateState(selectionCount: document.selectedNodes.count,
-                        canUndo: document.canUndo,
-                        canRedo: document.canRedo,
-                        showGrid: document.showGrid,
-                        showEdges: document.showEdges)
+        refreshHUDState()
         if document.model.nodes.isEmpty {
-            sizeLabel.stringValue = "Empty document — add from left rail"
+            sizeLabel.stringValue = "Empty document — add from left rail or press S"
         } else {
             let (title, size) = document.selectionSize
             let text = [size.x, size.y, size.z].map { $0.formatted(.number.precision(.fractionLength(2))) }

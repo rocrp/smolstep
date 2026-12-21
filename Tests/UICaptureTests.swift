@@ -33,7 +33,9 @@ final class UICaptureTests: XCTestCase {
 
         func capture(blob: String, bgPNG: String, out: String, selectionCount: Int = 0,
                      openMenu: EditorHUDView.ToolCategory? = nil, canUndo: Bool = true,
-                     canRedo: Bool = false) throws {
+                     canRedo: Bool = false, showPalette: Bool = false,
+                     paletteQuery: String = "", showParameters: Bool = false,
+                     historyLabels: [String] = []) throws {
             let rootSize = NSSize(width: 1440, height: 900)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: rootSize),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
@@ -53,7 +55,8 @@ final class UICaptureTests: XCTestCase {
             // Shapr3D-style minimal floating HUD
             let hud = EditorHUDView(frame: .zero)
             hud.updateState(selectionCount: selectionCount, canUndo: canUndo, canRedo: canRedo,
-                            showGrid: true, showEdges: true)
+                            showGrid: true, showEdges: true, parametersOpen: showParameters)
+            hud.updateHistory(historyLabels)
             hud.showMenu(for: openMenu)
             root.addSubview(hud)
 
@@ -111,6 +114,27 @@ final class UICaptureTests: XCTestCase {
                 ])
             }
 
+            if showPalette {
+                let palette = CommandPaletteView(frame: .zero)
+                palette.setQuery(paletteQuery)
+                root.addSubview(palette)
+                NSLayoutConstraint.activate([
+                    palette.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+                    palette.topAnchor.constraint(equalTo: root.topAnchor, constant: 120),
+                ])
+            }
+
+            if showParameters {
+                let store = ParametersStore()
+                let panel = ParametersPanelView(frame: .zero)
+                panel.bind(to: store)
+                root.addSubview(panel)
+                NSLayoutConstraint.activate([
+                    panel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+                    panel.topAnchor.constraint(equalTo: root.topAnchor, constant: 62),
+                ])
+            }
+
             NSLayoutConstraint.activate([
                 bgImage.leadingAnchor.constraint(equalTo: root.leadingAnchor),
                 bgImage.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -139,5 +163,15 @@ final class UICaptureTests: XCTestCase {
                     selectionCount: 2, openMenu: nil, canUndo: true, canRedo: false)
         try capture(blob: "02_primitives", bgPNG: "02_primitives", out: "ui_06_add_primitives_menu",
                     selectionCount: 0, openMenu: .add, canUndo: true, canRedo: false)
+        // Module 5: Fusion 360 Power-User Workflow captures
+        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "ui_07_command_palette_s_key",
+                    selectionCount: 1, openMenu: nil, canUndo: true, canRedo: false,
+                    showPalette: true, paletteQuery: "")
+        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "ui_08_history_timeline",
+                    selectionCount: 1, openMenu: nil, canUndo: true, canRedo: false,
+                    historyLabels: ["Box", "Bore", "Fillet", "Hole"])
+        try capture(blob: "04_fillet", bgPNG: "04_fillet_housing", out: "ui_09_parameters_panel",
+                    selectionCount: 1, openMenu: nil, canUndo: true, canRedo: false,
+                    showParameters: true, historyLabels: ["Box", "Bore", "Fillet"])
     }
 }

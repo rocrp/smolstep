@@ -429,6 +429,26 @@ final class EditorClient: @unchecked Sendable {
         }
     }
 
+    // MARK: - Module 5: Fusion 360-style 1-click Hole / Counterbore
+
+    func addHole(nodeId: Int, center: SIMD3<Double>, direction: SIMD3<Double> = SIMD3(0, 0, -1),
+                 diameter: Double, depth: Double, cboreDiameter: Double = 0,
+                 cboreDepth: Double = 0) async throws -> EditResult {
+        try await sendBlobCommand("add_hole") { msg in
+            xpc_dictionary_set_int64(msg, "nodeId", Int64(nodeId))
+            xpc_dictionary_set_double(msg, "cx", center.x)
+            xpc_dictionary_set_double(msg, "cy", center.y)
+            xpc_dictionary_set_double(msg, "cz", center.z)
+            xpc_dictionary_set_double(msg, "dx", direction.x)
+            xpc_dictionary_set_double(msg, "dy", direction.y)
+            xpc_dictionary_set_double(msg, "dz", direction.z)
+            xpc_dictionary_set_double(msg, "diameter", diameter)
+            xpc_dictionary_set_double(msg, "depth", depth)
+            xpc_dictionary_set_double(msg, "cboreDiameter", cboreDiameter)
+            xpc_dictionary_set_double(msg, "cboreDepth", cboreDepth)
+        }
+    }
+
     // MARK: - Exact Measurements
 
     func measure(nodeId: Int) async throws -> PartMeasurement {

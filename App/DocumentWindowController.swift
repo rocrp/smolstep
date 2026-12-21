@@ -13,6 +13,8 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     private var document_: DocumentState?
     private var editor: EditorClient?
     private var editorOpened = false
+    private let parameters = ParametersStore()
+    private var keyMonitor: Any?
     private let explodeSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
 
     var isDirty: Bool { document_?.isDirty ?? false }
@@ -48,6 +50,22 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         explodeSlider.action = #selector(explodeChanged(_:))
         explodeSlider.isContinuous = true
         explodeSlider.isEnabled = false
+
+        viewerController.parametersPanel.bind(to: parameters)
+        viewerController.onAddParameter = { [weak self] in self?.promptAddParameter() }
+        parameters.onChange = { [weak self] in self?.viewerController.parametersPanel.reload() }
+
+        // Fusion 360-style `S`-key shortcut to open the Command Palette when not typing in a text field.
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, event.window === self.window else { return event }
+            let mods = event.modifierFlags.intersection([.command, .control, .option])
+            if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "s" {
+                if self.window?.firstResponder is NSTextView { return event }
+                self.viewerController.toggleCommandPalette()
+                return nil
+            }
+            return event
+        }
 
         wireInspector()
         Task { await load() }
@@ -94,6 +112,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
 
     private func handleHUDAction(_ id: String) {
         switch id {
+        case "open_palette": openCommandPalette(nil)
+        case "toggle_parameters": toggleParameters(nil)
+        case "add_hole": addHoleSelection(nil)
         case "undo": undoEdit(nil)
         case "redo": redoEdit(nil)
         case "view_iso": viewIsometric(nil)
@@ -177,6 +198,10 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     }
 
     func windowWillClose(_ notification: Notification) {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
         editor?.close()
         editor = nil
     }
@@ -266,12 +291,13 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
     }
 
-    private func runEdit(_ op: @escaping (EditorClient) async throws -> EditResult) {
+    private func runEdit(label: String? = nil, _ op: @escaping (EditorClient) async throws -> EditResult) {
         Task { @MainActor [weak self] in
             guard let self, let d = self.document_ else { return }
             do {
                 let client = try await self.ensureEditor()
                 let result = try await op(client)
+                if let label { d.historyLabels.append(label) }
                 d.applyEdit(result, selectNodeId: result.outNodeId)
                 self.window?.isDocumentEdited = result.isDirty
             } catch {
@@ -291,12 +317,12 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         return SIMD3(Double(c.x), Double(c.y), Double(c.z))
     }
 
-    private func runOnSingleNode(_ op: @escaping (EditorClient, Int) async throws -> EditResult) {
+    private func runOnSingleNode(label: String? = nil, _ op: @escaping (EditorClient, Int) async throws -> EditResult) {
         guard let id = selectedNodeIds.first else {
             NSSound.beep()
             return
         }
-        runEdit { client in try await op(client, id) }
+        runEdit(label: label) { client in try await op(client, id) }
     }
 
     private var saveTask: Task<Void, Never>?
@@ -480,7 +506,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         stack.layoutSubtreeIfNeeded()
         alert.accessoryView?.setFrameSize(stack.fittingSize)
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        return inputs.map { $0.doubleValue }
+        return inputs.map { parameters.evaluate($0.stringValue) ?? $0.doubleValue }
     }
 
     @objc func addBox(_ sender: Any?) {
@@ -637,7 +663,59 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             SIMD3(22, 14, 34),
             SIMD3(44, 0, 26),
         ]
-        runEdit { try await $0.sweepPipe(radius: v[0], points: path) }
+        runEdit(label: "Sweep") { try await $0.sweepPipe(radius: v[0], points: path) }
+    }
+
+    // MARK: Module 5: Fusion 360 Power-User Workflow
+
+    @objc func openCommandPalette(_ sender: Any?) {
+        viewerController.toggleCommandPalette()
+    }
+
+    @objc func toggleParameters(_ sender: Any?) {
+        viewerController.toggleParametersPanel()
+    }
+
+    private func promptAddParameter() {
+        let alert = NSAlert()
+        alert.messageText = "Add Parameter (fx)"
+        alert.addButton(withTitle: "Add")
+        alert.addButton(withTitle: "Cancel")
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.spacing = 6
+        let nameField = NSTextField(string: "rib_t")
+        let exprField = NSTextField(string: "wall * 0.8")
+        for (label, tf) in [("Name", nameField), ("Expression (mm)", exprField)] {
+            let row = NSStackView()
+            row.spacing = 8
+            let lbl = NSTextField(labelWithString: label)
+            lbl.widthAnchor.constraint(equalToConstant: 110).isActive = true
+            tf.widthAnchor.constraint(equalToConstant: 140).isActive = true
+            row.addArrangedSubview(lbl)
+            row.addArrangedSubview(tf)
+            stack.addArrangedSubview(row)
+        }
+        alert.accessoryView = stack
+        stack.layoutSubtreeIfNeeded()
+        alert.accessoryView?.setFrameSize(stack.fittingSize)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        parameters.set(name: nameField.stringValue, expression: exprField.stringValue)
+    }
+
+    @objc func addHoleSelection(_ sender: Any?) {
+        guard let v = promptValues(title: "Hole / Counterbore (mm or fx)",
+                                   fields: [("Diameter", "bore_d"),
+                                            ("Depth", "40"),
+                                            ("Counterbore Ø (0=off)", "cbore_d"),
+                                            ("Counterbore Depth", "6")]) else { return }
+        let center = selectedNodeCenter()
+        let top = SIMD3<Double>(center.x, center.y, center.z + 20)
+        runOnSingleNode(label: "Hole") { client, id in
+            try await client.addHole(nodeId: id, center: top, dir: SIMD3(0, 0, -1),
+                                     diameter: v[0], depth: v[1],
+                                     cboreDiameter: v[2], cboreDepth: v[3])
+        }
     }
 
     @objc func measureSelection(_ sender: Any?) {
@@ -751,7 +829,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         case #selector(undoEdit(_:)): return d.canUndo
         case #selector(redoEdit(_:)): return d.canRedo
         case #selector(deleteSelection(_:)), #selector(filletSelection(_:)), #selector(chamferSelection(_:)),
-             #selector(shellSelection(_:)), #selector(splitSelectionX(_:)), #selector(splitSelectionY(_:)),
+             #selector(shellSelection(_:)), #selector(addHoleSelection(_:)), #selector(splitSelectionX(_:)), #selector(splitSelectionY(_:)),
              #selector(splitSelectionZ(_:)), #selector(duplicateSelection(_:)),
              #selector(mirrorSelectionX(_:)), #selector(mirrorSelectionY(_:)), #selector(mirrorSelectionZ(_:)),
              #selector(linearPatternSelection(_:)), #selector(circularPatternSelection(_:)),

@@ -117,6 +117,7 @@ enum MainMenu {
             boolItem,
             .separator(),
             item("Extrude Face (Push/Pull)…", #selector(DocumentWindowController.extrudeFaceSelection(_:))),
+            item("Hole / Counterbore…", #selector(DocumentWindowController.addHoleSelection(_:))),
             item("Fillet Edges…", #selector(DocumentWindowController.filletSelection(_:))),
             item("Chamfer Edges…", #selector(DocumentWindowController.chamferSelection(_:))),
             item("Shell / Hollow…", #selector(DocumentWindowController.shellSelection(_:))),
@@ -130,6 +131,8 @@ enum MainMenu {
             item("Align to Ground (Z = 0)", #selector(DocumentWindowController.alignToGroundSelection(_:))),
             item("Center on Origin", #selector(DocumentWindowController.centerOnOriginSelection(_:))),
             .separator(),
+            item("Search Commands…", #selector(DocumentWindowController.openCommandPalette(_:))),
+            item("Parameters (fx)", #selector(DocumentWindowController.toggleParameters(_:))),
             item("Measure Exact Volume & Area", #selector(DocumentWindowController.measureSelection(_:)), "m", [.command, .shift]),
         ])
 

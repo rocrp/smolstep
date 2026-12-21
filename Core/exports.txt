@@ -40,4 +40,5 @@ _smol_session_extrude_sketch
 _smol_session_revolve_sketch
 _smol_session_loft_circle_to_rect
 _smol_session_sweep_pipe
+_smol_session_add_hole
 _smol_session_measure_node

@@ -205,6 +205,25 @@ int main(int argc, char** argv) {
   require(smol_session_measure_node(s, sweepId, &m, err, sizeof err) == SMOL_EDIT_OK, err);
   require(m.volumeMm3 > 1000.0, "sweep pipe volume");
 
+  // 7b. Module 5: 1-click Hole / Counterbore
+  uint32_t holeBlockId = 0;
+  double hbParams[4] = {40, 40, 20, 0};
+  double hbOrigin[3] = {0, 0, 0};
+  require(smol_session_add_primitive(s, SMOL_PRIM_BOX, "HoleBlock", hbParams, hbOrigin, &holeBlockId, err,
+                                     sizeof err) == SMOL_EDIT_OK,
+          err);
+  require(smol_session_measure_node(s, holeBlockId, &m, err, sizeof err) == SMOL_EDIT_OK, err);
+  double volBeforeHole = m.volumeMm3;
+  double holeCenter[3] = {20, 20, 20};
+  double holeDir[3] = {0, 0, -1};
+  require(smol_session_add_hole(s, holeBlockId, holeCenter, holeDir, 10.0, 20.0, 16.0, 5.0, err, sizeof err) ==
+              SMOL_EDIT_OK,
+          err);
+  require(smol_session_measure_node(s, holeBlockId, &m, err, sizeof err) == SMOL_EDIT_OK, err);
+  double expectedRemoved = (M_PI * 5.0 * 5.0 * 15.0) + (M_PI * 8.0 * 8.0 * 5.0);
+  double actualRemoved = volBeforeHole - m.volumeMm3;
+  require(std::fabs(actualRemoved - expectedRemoved) < 5.0, "counterbore hole exact volume removed");
+
   // 8. Export Blob, STEP, IGES, STL (binary & ASCII), and round-trip re-open STEP
   std::string blobPath, stepPath, igesPath, stlPath, stlAsciiPath;
   int blobFd = makeTempFd(blobPath);

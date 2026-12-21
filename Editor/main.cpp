@@ -208,6 +208,13 @@ static void handleCommand(SmolSession* session, xpc_object_t req, xpc_object_t r
     status = smol_session_sweep_pipe(session, getS(req, "name"), getD(req, "radius", 4.0), pts, count, &outNodeId,
                                      error, sizeof error);
     shouldExportBlob = (status == SMOL_EDIT_OK);
+  } else if (cmd == "add_hole") {
+    double center[3] = {getD(req, "cx"), getD(req, "cy"), getD(req, "cz")};
+    double dir[3] = {getD(req, "dx"), getD(req, "dy"), getD(req, "dz", -1.0)};
+    status = smol_session_add_hole(session, (uint32_t)getI(req, "nodeId"), center, dir, getD(req, "diameter", 8.0),
+                                   getD(req, "depth", 50.0), getD(req, "cboreDiameter", 0.0),
+                                   getD(req, "cboreDepth", 0.0), error, sizeof error);
+    shouldExportBlob = (status == SMOL_EDIT_OK);
   } else if (cmd == "measure") {
     SmolMeasurement m{};
     status = smol_session_measure_node(session, (uint32_t)getI(req, "nodeId"), &m, error, sizeof error);
