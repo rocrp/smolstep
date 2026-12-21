@@ -51,7 +51,7 @@ jobs:
         # The import tests need the app group container and the XPC service, which ad-hoc
         # signing does not provide; run them locally with `just test`.
         run: |
-          SMOLSTEP_DEMO_DIR="$RUNNER_TEMP/demo" xcodebuild -project SmolStep.xcodeproj -scheme SmolStep \
+          TEST_RUNNER_SMOLSTEP_DEMO_DIR="$RUNNER_TEMP/demo" xcodebuild -project SmolStep.xcodeproj -scheme SmolStep \
             -derivedDataPath .build/DerivedData CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             -only-testing:SmolStepTests/ExplodeTests \
             -only-testing:SmolStepTests/DemoRenderTests test
