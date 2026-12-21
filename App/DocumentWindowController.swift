@@ -15,8 +15,10 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     private var editorOpened = false
     private var editorOpenTask: Task<EditorClient, Error>?
     private var pendingEditTask: Task<Void, Never>?
+    private var editGeneration: UInt64 = 0
     private var closeAfterSave = false
     private let parameters = ParametersStore()
+    private var isRestoringParameters = false
     private var keyMonitor: Any?
     private let explodeSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
 
@@ -72,7 +74,14 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 try await $0.extrudeSketch(kind, params: params, distance: 12)
             }
         }
-        parameters.onChange = { [weak self] in self?.viewerController.parametersPanel.reload() }
+        parameters.onChange = { [weak self] in
+            guard let self else { return }
+            self.viewerController.parametersPanel.reload()
+            if !self.isRestoringParameters, let d = self.document_ {
+                d.isDirty = true
+                self.window?.isDocumentEdited = true
+            }
+        }
 
         // Single-key shortcuts: `S` opens Command Palette, `Space` toggles 2D Sketch Mode.
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -262,7 +271,10 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 state.smartGroup()
                 state.selection = []
             }
-            if let savedParams = state.featureHistory.loadJSON(from: Self.sidecarURL(for: fileURL)) {
+            if let historyURL = SavedState.historyURL(forPath: fileURL),
+               let savedParams = state.featureHistory.loadJSON(from: historyURL) {
+                isRestoringParameters = true
+                defer { isRestoringParameters = false }
                 parameters.parameters = savedParams
                 state.historyLabels = state.featureHistory.labels
             }
@@ -343,13 +355,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
     }
 
-    private static func sidecarURL(for modelURL: URL) -> URL {
-        modelURL.appendingPathExtension("smolstep.json")
-    }
-
-    private func saveSidecar(for modelURL: URL) {
-        guard let d = document_ else { return }
-        try? d.featureHistory.saveJSON(to: Self.sidecarURL(for: modelURL), parameters: parameters.parameters)
+    private func saveSidecar(for modelURL: URL) throws {
+        guard let d = document_, let url = SavedState.historyURL(forPath: modelURL) else { return }
+        try d.featureHistory.saveJSON(to: url, parameters: parameters.parameters)
     }
 
     private func runEdit(label: String? = nil,
@@ -357,8 +365,15 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                          onSuccess: (@MainActor (DocumentState) -> Void)? = nil,
                          _ op: @escaping (EditorClient) async throws -> EditResult) {
         let prev = pendingEditTask
+        editGeneration &+= 1
+        let gen = editGeneration
         pendingEditTask = Task { @MainActor [weak self] in
             if let prev { await prev.value }
+            defer {
+                if let self, self.editGeneration == gen {
+                    self.pendingEditTask = nil
+                }
+            }
             guard let self, let d = self.document_ else { return }
             if let preflight, !preflight(d) {
                 NSSound.beep()
@@ -518,7 +533,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 let format: ExportFormat = (ext == "igs" || ext == "iges") ? .iges : .step
                 try await client.export(to: url, format: format)
                 try await client.markSaved()
-                self.saveSidecar(for: url)
+                try self.saveSidecar(for: url)
                 self.document_?.isDirty = false
                 self.window?.isDocumentEdited = false
                 if self.closeAfterSave {
@@ -613,7 +628,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                         self.window?.representedURL = dest
                         self.window?.title = dest.lastPathComponent
                         try await client.markSaved()
-                        self.saveSidecar(for: dest)
+                        try self.saveSidecar(for: dest)
                         self.document_?.isDirty = false
                         self.window?.isDocumentEdited = false
                         if self.closeAfterSave {
@@ -647,8 +662,15 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         let ids = selectedNodeIds.sorted(by: >)
         guard !ids.isEmpty else { NSSound.beep(); return }
         let prev = pendingEditTask
+        editGeneration &+= 1
+        let gen = editGeneration
         pendingEditTask = Task { @MainActor [weak self] in
             if let prev { await prev.value }
+            defer {
+                if let self, self.editGeneration == gen {
+                    self.pendingEditTask = nil
+                }
+            }
             guard let self, let d = self.document_ else { return }
             let validIds = ids.allSatisfy { d.model.nodes.indices.contains($0) }
             if !validIds || (prev != nil && self.selectedNodeIds.sorted(by: >) != ids) {
@@ -931,12 +953,12 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
 
     @objc func measureSelection(_ sender: Any?) {
         guard let requestedId = selectedNodeIds.first else { NSSound.beep(); return }
-        let hadPending = pendingEditTask != nil
+        let editToWait = pendingEditTask
         Task { @MainActor [weak self] in
             guard let self, let d = self.document_ else { return }
-            await self.pendingEditTask?.value
+            await editToWait?.value
             guard d.model.nodes.indices.contains(requestedId),
-                  !hadPending || self.selectedNodeIds.first == requestedId else {
+                  editToWait == nil || self.selectedNodeIds.first == requestedId else {
                 NSSound.beep()
                 return
             }

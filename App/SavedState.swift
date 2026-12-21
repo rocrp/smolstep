@@ -75,6 +75,20 @@ struct SavedState: Codable {
     private static func location(forContent key: String) -> URL? {
         directory()?.appending(path: "content-\(key.prefix(32)).json")
     }
+
+    /// Sandbox-safe location in Application Support for per-document parameters and feature history JSON.
+    static func historyURL(forPath url: URL) -> URL? {
+        let dir = URL.applicationSupportDirectory.appending(path: "History", directoryHint: .isDirectory)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        } catch {
+            log.error("cannot create history directory: \(error)")
+            return nil
+        }
+        let digest = SHA256.hash(data: Data(url.standardizedFileURL.path.utf8)).prefix(16)
+            .map { String(format: "%02x", $0) }.joined()
+        return dir.appending(path: "history-\(digest).json")
+    }
 }
 
 extension MeshModel {
