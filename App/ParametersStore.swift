@@ -77,7 +77,7 @@ final class ParametersStore {
         return evaluate(p.expression)
     }
 
-    private static func evaluateExpression(_ expr: String, env: [String: String], visiting: Set<String>) -> Double? {
+    nonisolated private static func evaluateExpression(_ expr: String, env: [String: String], visiting: Set<String>) -> Double? {
         var parser = ExpressionParser(input: expr, env: env, visiting: visiting)
         guard let value = parser.parseExpression() else { return nil }
         parser.skipWhitespace()
