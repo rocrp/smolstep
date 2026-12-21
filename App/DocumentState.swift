@@ -120,6 +120,7 @@ final class DocumentState {
                 selection = selection.filter {
                     if case .node(let n) = $0 { return n < newCount }
                     if case .group = $0 { return sameTopology }
+                    return false
                 }
             }
             notify(.model)
