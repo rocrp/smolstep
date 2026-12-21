@@ -178,7 +178,7 @@ int main(int argc, char** argv) {
     check(smol_session_circular_pattern(s, seed, 8, zero, zAxis, 360.0, err, sizeof err), err, "cpat");
 
     uint32_t bar = 0;
-    double barP[4] = {10, 10, 10, 1}, barO[3] = {-32, -32, 5};
+    double barP[4] = {10, 10, 10, 1}, barO[3] = {-32, -52, 5};
     check(smol_session_add_primitive(s, SMOL_PRIM_BOX, "Block", barP, barO, &bar, err, sizeof err), err, "bar");
     check(smol_session_set_color(s, bar, 0.90, 0.44, 0.22, 1.0, err, sizeof err), err, "c");
     check(smol_session_linear_pattern(s, bar, 5, 16, 0, 0, err, sizeof err), err, "lpat");
@@ -192,7 +192,7 @@ int main(int argc, char** argv) {
     std::printf("| 50-copy pattern + cached export (shared mesh) | %.2f |\n", msSince(t0));
   }
 
-  // 8. Face Extrude (Push/Pull)
+  // 8. Face Extrude (Push/Pull) — aligned cleanly to Z=0 ground plane
   {
     check(smol_session_new(s), err, "new");
     uint32_t eb = 0, out = 0;
@@ -202,6 +202,7 @@ int main(int argc, char** argv) {
     auto t0 = Clock::now();
     check(smol_session_extrude_face(s, eb, 4, 18.0, SMOL_EXTRUDE_UNION, &out, err, sizeof err), err, "extrude");
     std::printf("| Face extrude (push/pull union) | %.2f |\n", msSince(t0));
+    check(smol_session_align_to_ground(s, out, err, sizeof err), err, "align");
     saveBlob(s, dir + "/07_extrude.smolblob");
   }
 

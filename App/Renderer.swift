@@ -366,16 +366,36 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // RGB axis gizmo at the selection center, drawn cleanly on top of geometry.
+        // RGB axis gizmo at the selection center, with crisp arrowheads drawn cleanly on top of geometry.
         if let center = scene.gizmoCenter {
             let len = max(camera.distance * 0.14, 1.0)
+            let head = len * 0.16
+            let side = len * 0.06
+            let xCol = SIMD4<Float>(0.96, 0.22, 0.22, 1)
+            let yCol = SIMD4<Float>(0.16, 0.80, 0.28, 1)
+            let zCol = SIMD4<Float>(0.18, 0.56, 1.00, 1)
+            let xTip = center + SIMD3(len, 0, 0)
+            let yTip = center + SIMD3(0, len, 0)
+            let zTip = center + SIMD3(0, 0, len)
             let gizmo: [ColorVertex] = [
-                ColorVertex(position: center, color: SIMD4(0.92, 0.22, 0.22, 1)),
-                ColorVertex(position: center + SIMD3(len, 0, 0), color: SIMD4(0.92, 0.22, 0.22, 1)),
-                ColorVertex(position: center, color: SIMD4(0.18, 0.78, 0.28, 1)),
-                ColorVertex(position: center + SIMD3(0, len, 0), color: SIMD4(0.18, 0.78, 0.28, 1)),
-                ColorVertex(position: center, color: SIMD4(0.20, 0.48, 0.96, 1)),
-                ColorVertex(position: center + SIMD3(0, 0, len), color: SIMD4(0.20, 0.48, 0.96, 1)),
+                // X axis + arrowhead
+                ColorVertex(position: center, color: xCol), ColorVertex(position: xTip, color: xCol),
+                ColorVertex(position: xTip, color: xCol), ColorVertex(position: xTip + SIMD3(-head, side, 0), color: xCol),
+                ColorVertex(position: xTip, color: xCol), ColorVertex(position: xTip + SIMD3(-head, -side, 0), color: xCol),
+                ColorVertex(position: xTip, color: xCol), ColorVertex(position: xTip + SIMD3(-head, 0, side), color: xCol),
+                ColorVertex(position: xTip, color: xCol), ColorVertex(position: xTip + SIMD3(-head, 0, -side), color: xCol),
+                // Y axis + arrowhead
+                ColorVertex(position: center, color: yCol), ColorVertex(position: yTip, color: yCol),
+                ColorVertex(position: yTip, color: yCol), ColorVertex(position: yTip + SIMD3(side, -head, 0), color: yCol),
+                ColorVertex(position: yTip, color: yCol), ColorVertex(position: yTip + SIMD3(-side, -head, 0), color: yCol),
+                ColorVertex(position: yTip, color: yCol), ColorVertex(position: yTip + SIMD3(0, -head, side), color: yCol),
+                ColorVertex(position: yTip, color: yCol), ColorVertex(position: yTip + SIMD3(0, -head, -side), color: yCol),
+                // Z axis + arrowhead
+                ColorVertex(position: center, color: zCol), ColorVertex(position: zTip, color: zCol),
+                ColorVertex(position: zTip, color: zCol), ColorVertex(position: zTip + SIMD3(side, 0, -head), color: zCol),
+                ColorVertex(position: zTip, color: zCol), ColorVertex(position: zTip + SIMD3(-side, 0, -head), color: zCol),
+                ColorVertex(position: zTip, color: zCol), ColorVertex(position: zTip + SIMD3(0, side, -head), color: zCol),
+                ColorVertex(position: zTip, color: zCol), ColorVertex(position: zTip + SIMD3(0, -side, -head), color: zCol),
             ]
             encoder.setRenderPipelineState(colorPipeline)
             encoder.setDepthStencilState(alwaysDepth)
