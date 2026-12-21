@@ -61,14 +61,15 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         viewerController.onDeleteParameter = { [weak self] name in self?.parameters.remove(name: name) }
         viewerController.onSketchExtrude = { [weak self] tool, size in
             guard let self else { return }
-            let kind: SketchKind = switch tool {
-            case .circle: .circle
-            case .slot: .slot
-            case .polygon: .polygon
-            default: .roundedRect
+            let w = Double(size.width), h = Double(size.height)
+            let (kind, params): (SketchKind, [Double]) = switch tool {
+            case .circle: (.circle, [w, 0, 0, 0])
+            case .slot: (.slot, [max(w, h), min(w, h), 0, 0])
+            case .polygon: (.polygon, [6, w, 0, 0])
+            default: (.roundedRect, [w, h, min(4.0, min(w, h) * 0.25), 0])
             }
             self.runEdit(label: "Sketch") {
-                try await $0.extrudeSketch(kind, params: [Double(size.width), Double(size.height), 4, 0], distance: 12)
+                try await $0.extrudeSketch(kind, params: params, distance: 12)
             }
         }
         parameters.onChange = { [weak self] in self?.viewerController.parametersPanel.reload() }
@@ -487,6 +488,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         guard let url = fileURL else { return saveDocumentAs(sender) }
         Task { @MainActor [weak self] in
             guard let self else { return }
+            await self.pendingEditTask?.value
             do {
                 let client = try await self.ensureEditor()
                 let ext = url.pathExtension.lowercased()
@@ -568,12 +570,17 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
 
     private func exportWithPanel(format: ExportFormat, defaultName: String, updateURL: Bool) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = fileURL?.lastPathComponent ?? defaultName
+        panel.nameFieldStringValue = updateURL ? defaultName : (fileURL?.lastPathComponent ?? defaultName)
         panel.canCreateDirectories = true
         guard let window else { return }
         panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let dest = panel.url, let self else { return }
+            guard let self else { return }
+            guard response == .OK, let dest = panel.url else {
+                if updateURL { self.closeAfterSave = false }
+                return
+            }
             Task { @MainActor in
+                await self.pendingEditTask?.value
                 do {
                     let client = try await self.ensureEditor()
                     try await client.export(to: dest, format: format)
@@ -584,8 +591,13 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                         try await client.markSaved()
                         self.document_?.isDirty = false
                         self.window?.isDocumentEdited = false
+                        if self.closeAfterSave {
+                            self.closeAfterSave = false
+                            self.window?.close()
+                        }
                     }
                 } catch {
+                    if updateURL { self.closeAfterSave = false }
                     self.showError(error)
                 }
             }
@@ -624,8 +636,10 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                     self.window?.isDocumentEdited = last.isDirty
                 }
             } catch {
-                // Reload the last successful partial delete so the viewport never shows deleted parts.
+                // Reload the last successful partial delete so the viewport and history stay in sync.
                 if let last {
+                    d.featureHistory.record(label: "Delete", opKind: "delete", targetNodeId: last.outNodeId)
+                    d.historyLabels = d.featureHistory.labels
                     d.applyEdit(last, selectNodeId: nil)
                     self.window?.isDocumentEdited = last.isDirty
                 }
@@ -864,17 +878,14 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             return
         }
         let node = d.model.nodes[id]
-        let world = d.model.worldTransforms()
-        let m = id < world.count ? world[id] : matrix_identity_float4x4
-        let c = m * SIMD4<Float>(node.center, 1)
-        let topCorner = m * SIMD4<Float>(node.center.x, node.center.y, node.boundsMax.z, 1)
+        // node.center / node.boundsMax are already in assembled world coordinates.
         let defaultDepth = max(Double(node.size.z), 1.0)
         guard let v = promptValues(title: "Hole / Counterbore (mm or fx)",
                                    fields: [("Diameter", "bore_d"),
                                             ("Depth", String(format: "%.1f", defaultDepth)),
                                             ("Counterbore Ø (0=off)", "cbore_d"),
                                             ("Counterbore Depth", "6")]) else { return }
-        let top = SIMD3<Double>(Double(c.x), Double(c.y), Double(topCorner.z))
+        let top = SIMD3<Double>(Double(node.center.x), Double(node.center.y), Double(node.boundsMax.z))
         runOnSingleNode(label: "Hole") { client, id in
             try await client.addHole(nodeId: id, center: top, direction: SIMD3(0, 0, -1),
                                      diameter: v[0], depth: v[1],
@@ -886,6 +897,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         guard let id = selectedNodeIds.first else { NSSound.beep(); return }
         Task { @MainActor [weak self] in
             guard let self, let d = self.document_ else { return }
+            await self.pendingEditTask?.value
             do {
                 let client = try await self.ensureEditor()
                 d.lastMeasurement = try await client.measure(nodeId: id)

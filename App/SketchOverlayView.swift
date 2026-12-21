@@ -332,21 +332,23 @@ final class SketchOverlayView: NSView {
     }
 
     @objc private func finishClicked() {
-        let primary = entities.last(where: { !$0.isConstruction })
+        let closedTools: Set<SketchTool> = [.rect, .circle, .slot, .polygon]
+        let primary = entities.last(where: { !$0.isConstruction && $0.tool == activeTool && closedTools.contains($0.tool) })
+            ?? entities.last(where: { !$0.isConstruction && closedTools.contains($0.tool) })
         let tool = primary?.tool ?? activeTool
         let size: CGSize
         if let e = primary {
             switch e.tool {
             case .circle, .polygon:
-                let d = max(hypot(e.end.x - e.start.x, e.end.y - e.start.y) * 2.0 / 3.6, 2.0)
-                size = CGSize(width: d, height: d)
+                let radius = max(hypot(e.end.x - e.start.x, e.end.y - e.start.y) / 3.6, 1.0)
+                size = CGSize(width: radius, height: radius)
             default:
                 let w = max(abs(e.end.x - e.start.x) / 3.6, 2.0)
                 let h = max(abs(e.end.y - e.start.y) / 3.6, 2.0)
                 size = CGSize(width: w, height: h)
             }
         } else {
-            size = CGSize(width: 40, height: 26)
+            size = (tool == .circle || tool == .polygon) ? CGSize(width: 12, height: 12) : CGSize(width: 40, height: 26)
         }
         onFinishExtrude?(tool, size)
         onExit?()

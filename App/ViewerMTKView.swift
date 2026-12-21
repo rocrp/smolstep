@@ -31,7 +31,11 @@ final class ViewerMTKView: MTKView {
 
     override func mouseDragged(with event: NSEvent) {
         dragged = true
-        if event.modifierFlags.contains(.option) {
+        var optionPans = event.modifierFlags.contains(.option)
+        #if !QUICKLOOK
+        if NavigationPreset.current == .solidworks { optionPans = false }
+        #endif
+        if optionPans {
             renderer?.camera.pan(dx: Float(event.deltaX), dy: Float(event.deltaY), viewHeight: Float(bounds.height))
         } else {
             renderer?.camera.orbit(dx: Float(event.deltaX), dy: Float(event.deltaY))

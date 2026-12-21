@@ -39,9 +39,16 @@ final class DocumentState {
         didSet {
             if selection != oldValue {
                 selectionOrder.removeAll { !selection.contains($0) }
-                for k in selection where !selectionOrder.contains(k) {
-                    selectionOrder.append(k)
+                let added = selection.filter { !selectionOrder.contains($0) }
+                let sortedAdded = added.sorted { a, b in
+                    switch (a, b) {
+                    case (.node(let x), .node(let y)): return x < y
+                    case (.node, .group): return true
+                    case (.group, .node): return false
+                    case (.group(let x), .group(let y)): return x.uuidString < y.uuidString
+                    }
                 }
+                selectionOrder.append(contentsOf: sortedAdded)
                 notify(.selection)
             }
         }
