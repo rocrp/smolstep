@@ -429,7 +429,9 @@ final class Renderer: NSObject, MTKViewDelegate {
               let dest = rep.bitmapData else {
             throw NSError(domain: "SmolStepRenderer", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to create bitmap"])
         }
-        rgba.withUnsafeBytes { src in dest.copyMemory(from: src.baseAddress!, byteCount: src.count) }
+        rgba.withUnsafeBytes { src in
+            UnsafeMutableRawPointer(dest).copyMemory(from: src.baseAddress!, byteCount: src.count)
+        }
         guard let png = rep.representation(using: .png, properties: [:]) else {
             throw NSError(domain: "SmolStepRenderer", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to encode PNG"])
         }
