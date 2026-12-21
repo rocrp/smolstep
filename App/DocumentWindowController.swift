@@ -16,6 +16,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     private var editorOpenTask: Task<EditorClient, Error>?
     private var pendingEditTask: Task<Void, Never>?
     private var editGeneration: UInt64 = 0
+    private var pendingSaveTask: Task<Void, Never>?
     private var closeAfterSave = false
     private let parameters = ParametersStore()
     private var isRestoringParameters = false
@@ -542,18 +543,20 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
 
     @objc func saveDocument(_ sender: Any?) {
         guard let url = fileURL else { return saveDocumentAs(sender) }
-        Task { @MainActor [weak self] in
+        let prevSave = pendingSaveTask
+        pendingSaveTask = Task { @MainActor [weak self] in
+            if let prevSave { await prevSave.value }
             guard let self else { return }
             await self.pendingEditTask?.value
             do {
+                let ext = url.pathExtension.lowercased()
+                let isEditableCAD = (ext == "step" || ext == "stp" || ext == "igs" || ext == "iges")
+                let client = isEditableCAD ? try await self.ensureEditor() : nil
                 let savedEditGen = self.editGeneration
                 let savedParamGen = self.parameterEditGeneration
                 let snapshotParams = self.parameters.parameters
                 let snapshotSteps = self.document_?.featureHistory.steps ?? []
-                let ext = url.pathExtension.lowercased()
-                let isEditableCAD = (ext == "step" || ext == "stp" || ext == "igs" || ext == "iges")
-                if isEditableCAD {
-                    let client = try await self.ensureEditor()
+                if let client {
                     let format: ExportFormat = (ext == "igs" || ext == "iges") ? .iges : .step
                     try await client.export(to: url, format: format)
                     try await client.markSaved()
@@ -651,14 +654,16 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 if updateURL { self.closeAfterSave = false }
                 return
             }
-            Task { @MainActor in
+            let prevSave = self.pendingSaveTask
+            let task = Task { @MainActor in
+                if let prevSave { await prevSave.value }
                 await self.pendingEditTask?.value
                 do {
+                    let client = try await self.ensureEditor()
                     let savedEditGen = self.editGeneration
                     let savedParamGen = self.parameterEditGeneration
                     let snapshotParams = self.parameters.parameters
                     let snapshotSteps = self.document_?.featureHistory.steps ?? []
-                    let client = try await self.ensureEditor()
                     try await client.export(to: dest, format: format)
                     if updateURL {
                         self.fileURL = dest
@@ -686,6 +691,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                     self.showError(error)
                 }
             }
+            if updateURL { self.pendingSaveTask = task }
         }
     }
 
