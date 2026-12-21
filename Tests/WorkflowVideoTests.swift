@@ -345,7 +345,7 @@ final class WorkflowVideoTests: XCTestCase {
         let s09Revolve = toCG(try snapshotState(blob: "10_revolve", bgPNG: "13_revolve_profile", historyLabels: ["Revolve"]))
         let s09Loft = toCG(try snapshotState(blob: "11_loft", bgPNG: "14_loft_transition", historyLabels: ["Loft"]))
         let s09Sweep = toCG(try snapshotState(blob: "12_sweep_pipe", bgPNG: "15_sweep_pipe", historyLabels: ["Sweep"]))
-        let s10Ortho = toCG(try snapshotState(blob: "04_fillet", bgPNG: "19_orthographic_view", orthographic: true, historyLabels: ["Box", "Bore", "Fillet"]))
+        let s10Ortho = toCG(try snapshotState(blob: "04_fillet", bgPNG: "19_orthographic_view", historyLabels: ["Box", "Bore", "Fillet"], orthographic: true))
         let s10Wire = toCG(try snapshotState(blob: "04_fillet", bgPNG: "18_wireframe_mode", historyLabels: ["Box", "Bore", "Fillet"]))
         let s10Overhang = toCG(try snapshotState(blob: "12_sweep_pipe", bgPNG: "16_overhang_analysis", historyLabels: ["Sweep"]))
         let s10Draft = toCG(try snapshotState(blob: "11_loft", bgPNG: "17_draft_analysis", historyLabels: ["Loft"]))
@@ -426,7 +426,7 @@ final class WorkflowVideoTests: XCTestCase {
         try click(s07PaletteSketch, at: ptPaletteSketch, tag: "6/10 · Run", cap: "Launch 2D Sketch Mode", key: "↵")
 
         // Scene 7: Interactive 2D Sketch Mode -> Extrude
-        try transition(s07PaletteSketch, s08SketchMode, frames: 8, cursor: ptCenter, tag: "7/10 · 2D Sketch", cap: "Snap grid, construction lines, H/V/⊥/= constraints", key: nil)
+        try transition(s07PaletteSketch, s08SketchMode, frames: 8, cursor: ptCenter, tag: "7/10 · 2D Sketch", cap: "Snap grid, construction lines, H/V/⊥/= constraints")
         try hold(s08SketchMode, frames: 22, cursor: ptCenter, tag: "7/10 · 2D Sketch", cap: "Draw Line / Rect / Circle / Arc / Slot / Polygon")
         try moveCursor(s08SketchMode, from: ptCenter, to: ptSketchExtrude, frames: 14, tag: "7/10 · Extrude", cap: "Click Extrude to turn sketch into 3D solid")
         try click(s08SketchMode, at: ptSketchExtrude, tag: "7/10 · Extrude", cap: "Finish & Extrude")
