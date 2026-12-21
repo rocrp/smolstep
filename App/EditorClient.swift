@@ -322,7 +322,7 @@ final class EditorClient: @unchecked Sendable {
     func measure(nodeId: Int) async throws -> PartMeasurement {
         let reply = try await send("measure") { msg in
             xpc_dictionary_set_int64(msg, "nodeId", Int64(nodeId))
-        }
+        }.value
         return PartMeasurement(
             volumeMm3: xpc_dictionary_get_double(reply, "volumeMm3"),
             surfaceAreaMm2: xpc_dictionary_get_double(reply, "surfaceAreaMm2"),
@@ -353,7 +353,7 @@ final class EditorClient: @unchecked Sendable {
         let reply = try await send(cmd) { msg in
             xpc_dictionary_set_fd(msg, "out", output.fileDescriptor)
             configure(msg)
-        }
+        }.value
         let model = try? MeshModel(contentsOf: blobURL)
         let nodeIdVal = xpc_dictionary_get_value(reply, "outNodeId")
         let outNodeId = nodeIdVal.map { Int(xpc_int64_get_value($0)) }
@@ -366,8 +366,12 @@ final class EditorClient: @unchecked Sendable {
             outNodeId: outNodeId)
     }
 
-    private func send(_ cmd: String, _ configure: (xpc_object_t) -> Void = { _ in }) async throws -> xpc_object_t {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<xpc_object_t, Error>) in
+    private struct SendableReply: @unchecked Sendable {
+        let value: xpc_object_t
+    }
+
+    private func send(_ cmd: String, _ configure: (xpc_object_t) -> Void = { _ in }) async throws -> SendableReply {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<SendableReply, Error>) in
             let msg = xpc_dictionary_create(nil, nil, 0)
             xpc_dictionary_set_string(msg, "cmd", cmd)
             configure(msg)
@@ -378,7 +382,7 @@ final class EditorClient: @unchecked Sendable {
                 }
                 let status = xpc_dictionary_get_int64(reply, "status")
                 if status == 0 {
-                    continuation.resume(returning: reply)
+                    continuation.resume(returning: SendableReply(value: reply))
                 } else {
                     let text = xpc_dictionary_get_string(reply, "error").map { String(cString: $0) } ?? "Operation failed."
                     continuation.resume(throwing: EditorError.failed(text))
