@@ -89,6 +89,54 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             self?.runOnSingleNode { client, id in try await client.shell(nodeId: id, thickness: thickness) }
         }
         inspectorController.onMeasure = { [weak self] in self?.measureSelection(nil) }
+        viewerController.onHUDAction = { [weak self] id in self?.handleHUDAction(id) }
+    }
+
+    private func handleHUDAction(_ id: String) {
+        switch id {
+        case "undo": undoEdit(nil)
+        case "redo": redoEdit(nil)
+        case "view_iso": viewIsometric(nil)
+        case "view_top": viewTop(nil)
+        case "view_front": viewFront(nil)
+        case "view_right": viewRight(nil)
+        case "view_fit": fitModel(nil)
+        case "toggle_grid": toggleGrid(nil)
+        case "toggle_edges": toggleEdges(nil)
+        case "add_box": addBox(nil)
+        case "add_cylinder": addCylinder(nil)
+        case "add_sphere": addSphere(nil)
+        case "add_cone": addCone(nil)
+        case "add_torus": addTorus(nil)
+        case "sketch_rrect": sketchRoundedRect(nil)
+        case "sketch_polygon": sketchPolygon(nil)
+        case "sketch_slot": sketchSlot(nil)
+        case "sketch_revolve": sketchRevolve(nil)
+        case "sketch_loft": sketchLoft(nil)
+        case "sketch_sweep": sketchSweepPipe(nil)
+        case "extrude_face": extrudeFaceSelection(nil)
+        case "fillet": filletSelection(nil)
+        case "chamfer": chamferSelection(nil)
+        case "shell": shellSelection(nil)
+        case "split_x": splitSelectionX(nil)
+        case "split_y": splitSelectionY(nil)
+        case "split_z": splitSelectionZ(nil)
+        case "bool_union": booleanUnion(nil)
+        case "bool_subtract": booleanSubtract(nil)
+        case "bool_intersect": booleanIntersect(nil)
+        case "duplicate": duplicateSelection(nil)
+        case "linear_pattern": linearPatternSelection(nil)
+        case "circular_pattern": circularPatternSelection(nil)
+        case "mirror_x": mirrorSelectionX(nil)
+        case "mirror_y": mirrorSelectionY(nil)
+        case "mirror_z": mirrorSelectionZ(nil)
+        case "align_ground": alignToGroundSelection(nil)
+        case "center_origin": centerOnOriginSelection(nil)
+        case "group": groupSelection(nil)
+        case "measure": measureSelection(nil)
+        case "delete": deleteSelection(nil)
+        default: break
+        }
     }
 
     private static func defaultFrame() -> NSRect {

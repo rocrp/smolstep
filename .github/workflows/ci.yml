@@ -49,7 +49,7 @@ jobs:
           xcodebuild -project SmolStep.xcodeproj -scheme SmolStep -configuration Debug \
             -derivedDataPath .build/DerivedData CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             build -quiet
-      - name: Explode & Demo Render tests
+      - name: Explode, Demo Render & Full UI Capture tests
         # The import tests need the app group container and the XPC service, which ad-hoc
         # signing does not provide; run them locally with `just test`.
         run: |
@@ -57,13 +57,15 @@ jobs:
           TEST_RUNNER_SMOLSTEP_DEMO_DIR="$DEMO_DIR" xcodebuild -project SmolStep.xcodeproj -scheme SmolStep \
             -derivedDataPath .build/DerivedData CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             -only-testing:SmolStepTests/ExplodeTests \
-            -only-testing:SmolStepTests/DemoRenderTests test
+            -only-testing:SmolStepTests/DemoRenderTests \
+            -only-testing:SmolStepTests/UICaptureTests test
       - name: Encode demo video and GIF
         if: always()
         run: |
           DEMO_DIR="$HOME/Library/Containers/dev.rocry.smolstep/Data/tmp/demo"
           mkdir -p "$RUNNER_TEMP/demo_out"
           cp -f "$DEMO_DIR"/*.png "$RUNNER_TEMP/demo_out/" 2>/dev/null || true
+          cp -f "$DEMO_DIR"/ui/*.png "$RUNNER_TEMP/demo_out/" 2>/dev/null || true
           if [ -d "$DEMO_DIR/frames" ] && ls "$DEMO_DIR/frames"/frame_*.png >/dev/null 2>&1; then
             command -v ffmpeg >/dev/null 2>&1 || brew install ffmpeg
             ffmpeg -y -framerate 24 -i "$DEMO_DIR/frames/frame_%04d.png" \

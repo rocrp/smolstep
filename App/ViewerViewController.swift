@@ -15,6 +15,11 @@ final class ViewerViewController: NSViewController {
         }
     }
 
+    var onHUDAction: ((String) -> Void)? {
+        didSet { hud.onAction = onHUDAction }
+    }
+
+    let hud = EditorHUDView(frame: .zero)
     private let metalView = ViewerMTKView(frame: .zero, device: nil)
     private var renderer: Renderer?
     private let status = NSStackView()
@@ -33,6 +38,9 @@ final class ViewerViewController: NSViewController {
         metalView.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(metalView)
 
+        hud.onAction = onHUDAction
+        root.addSubview(hud)
+
         spinner.style = .spinning
         statusLabel.alignment = .center
         statusLabel.textColor = .secondaryLabelColor
@@ -47,7 +55,7 @@ final class ViewerViewController: NSViewController {
         sizeBox.wantsLayer = true
         sizeBox.layer?.cornerRadius = 6
         sizeBox.isHidden = true
-        sizeLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        sizeLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         sizeLabel.isSelectable = true
         sizeLabel.translatesAutoresizingMaskIntoConstraints = false
         sizeBox.addSubview(sizeLabel)
@@ -59,6 +67,10 @@ final class ViewerViewController: NSViewController {
             metalView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             metalView.topAnchor.constraint(equalTo: root.topAnchor),
             metalView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            hud.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            hud.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            hud.topAnchor.constraint(equalTo: root.topAnchor),
+            hud.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             status.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             status.centerYAnchor.constraint(equalTo: root.centerYAnchor),
             status.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
@@ -66,8 +78,8 @@ final class ViewerViewController: NSViewController {
             sizeLabel.trailingAnchor.constraint(equalTo: sizeBox.trailingAnchor, constant: -8),
             sizeLabel.topAnchor.constraint(equalTo: sizeBox.topAnchor, constant: 4),
             sizeLabel.bottomAnchor.constraint(equalTo: sizeBox.bottomAnchor, constant: -4),
-            sizeBox.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
-            sizeBox.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -10),
+            sizeBox.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+            sizeBox.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
         ])
         view = root
     }
@@ -132,8 +144,13 @@ final class ViewerViewController: NSViewController {
             renderer.camera.sceneRadius = max(document.model.radius, simd_length(hi - lo) / 2, 10)
             metalView.needsDisplay = true
         }
+        hud.updateState(selectionCount: document.selectedNodes.count,
+                        canUndo: document.canUndo,
+                        canRedo: document.canRedo,
+                        showGrid: document.showGrid,
+                        showEdges: document.showEdges)
         if document.model.nodes.isEmpty {
-            sizeLabel.stringValue = "Empty document — add a primitive from Model menu"
+            sizeLabel.stringValue = "Empty document — add from left rail"
         } else {
             let (title, size) = document.selectionSize
             let text = [size.x, size.y, size.z].map { $0.formatted(.number.precision(.fractionLength(2))) }
