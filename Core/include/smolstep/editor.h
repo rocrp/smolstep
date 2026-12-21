@@ -139,6 +139,15 @@ SmolEditStatus smol_session_rename_node(SmolSession* session, uint32_t nodeId, c
 SmolEditStatus smol_session_set_color(SmolSession* session, uint32_t nodeId, double r, double g, double b, double a,
                                       char* error, size_t errorLength);
 
+// Alignment helpers
+SmolEditStatus smol_session_align_to_ground(SmolSession* session, uint32_t nodeId, char* error, size_t errorLength);
+SmolEditStatus smol_session_center_on_origin(SmolSession* session, uint32_t nodeId, char* error, size_t errorLength);
+
+// Exact B-Rep face picking by ray cast (world space)
+SmolEditStatus smol_session_pick_face(SmolSession* session, uint32_t nodeId, const double rayOrigin[3],
+                                      const double rayDir[3], uint32_t* outFaceIndex, double outPoint[3],
+                                      double outNormal[3], char* error, size_t errorLength);
+
 // Exact B-Rep measurements
 SmolEditStatus smol_session_measure_node(SmolSession* session, uint32_t nodeId, SmolMeasurement* outMeasure,
                                          char* error, size_t errorLength);

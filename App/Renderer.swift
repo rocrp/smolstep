@@ -46,6 +46,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let colorPipeline: MTLRenderPipelineState
     private let opaqueDepth: MTLDepthStencilState
     private let transparentDepth: MTLDepthStencilState
+    private let alwaysDepth: MTLDepthStencilState
 
     private(set) var model: MeshModel?
     private var vertexBuffer: MTLBuffer?
@@ -64,26 +65,31 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var msaaColor: MTLTexture?
     private var msaaDepth: MTLTexture?
 
-    init?(view: MTKView) {
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
-              let library = device.makeDefaultLibrary() else { return nil }
-        self.device = device
-        self.queue = queue
+    convenience init?(view: MTKView) {
+        self.init(pixelFormat: .bgra8Unorm)
         view.device = device
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .invalid  // depth is our own memoryless MSAA target
         view.sampleCount = 1
         view.framebufferOnly = true
-        view.clearColor = MTLClearColor(red: 0.93, green: 0.93, blue: 0.94, alpha: 1)
+        view.clearColor = MTLClearColor(red: 0.94, green: 0.95, blue: 0.96, alpha: 1)
         view.isPaused = true
         view.enableSetNeedsDisplay = true
+    }
+
+    /// Headless initializer for offscreen Metal screenshot and video rendering.
+    init?(pixelFormat: MTLPixelFormat = .bgra8Unorm) {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
+              let library = device.makeDefaultLibrary() else { return nil }
+        self.device = device
+        self.queue = queue
 
         func pipeline(_ vertex: String, _ fragment: String) -> MTLRenderPipelineState? {
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.vertexFunction = library.makeFunction(name: vertex)
             descriptor.fragmentFunction = library.makeFunction(name: fragment)
             let color = descriptor.colorAttachments[0]!
-            color.pixelFormat = view.colorPixelFormat
+            color.pixelFormat = pixelFormat
             color.isBlendingEnabled = true
             color.sourceRGBBlendFactor = .sourceAlpha
             color.destinationRGBBlendFactor = .oneMinusSourceAlpha
@@ -93,20 +99,22 @@ final class Renderer: NSObject, MTKViewDelegate {
             descriptor.rasterSampleCount = Self.sampleCount
             return try? device.makeRenderPipelineState(descriptor: descriptor)
         }
-        func depthState(write: Bool) -> MTLDepthStencilState? {
+        func depthState(write: Bool, compare: MTLCompareFunction = .lessEqual) -> MTLDepthStencilState? {
             let depth = MTLDepthStencilDescriptor()
-            depth.depthCompareFunction = .lessEqual
+            depth.depthCompareFunction = compare
             depth.isDepthWriteEnabled = write
             return device.makeDepthStencilState(descriptor: depth)
         }
         guard let mesh = pipeline("meshVertex", "meshFragment"), let edge = pipeline("edgeVertex", "edgeFragment"),
               let color = pipeline("colorVertex", "colorFragment"),
-              let opaque = depthState(write: true), let transparent = depthState(write: false) else { return nil }
+              let opaque = depthState(write: true), let transparent = depthState(write: false),
+              let always = depthState(write: false, compare: .always) else { return nil }
         meshPipeline = mesh
         edgePipeline = edge
         colorPipeline = color
         opaqueDepth = opaque
         transparentDepth = transparent
+        alwaysDepth = always
         super.init()
         buildGridBuffer(extent: 100, step: 10)
     }
@@ -252,9 +260,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         msaaDepth = nil
     }
 
-    private func renderPass(for drawable: CAMetalDrawable, pixelFormat: MTLPixelFormat, clearColor: MTLClearColor)
-        -> MTLRenderPassDescriptor? {
-        let width = drawable.texture.width, height = drawable.texture.height
+    private func renderPass(for resolveTexture: MTLTexture, pixelFormat: MTLPixelFormat,
+                            clearColor: MTLClearColor) -> MTLRenderPassDescriptor? {
+        let width = resolveTexture.width, height = resolveTexture.height
         if msaaColor?.width != width || msaaColor?.height != height {
             func target(_ format: MTLPixelFormat) -> MTLTexture? {
                 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height,
@@ -271,7 +279,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         guard let msaaColor, let msaaDepth else { return nil }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = msaaColor
-        pass.colorAttachments[0].resolveTexture = drawable.texture
+        pass.colorAttachments[0].resolveTexture = resolveTexture
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = clearColor
         pass.colorAttachments[0].storeAction = .multisampleResolve
@@ -282,22 +290,16 @@ final class Renderer: NSObject, MTKViewDelegate {
         return pass
     }
 
-    func draw(in view: MTKView) {
-        guard let drawable = view.currentDrawable,
-              let pass = renderPass(for: drawable, pixelFormat: view.colorPixelFormat, clearColor: view.clearColor),
-              let commands = queue.makeCommandBuffer(),
-              let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
-
-        let size = view.drawableSize
-        let aspect = Float(size.width / max(size.height, 1))
-        let light = simd_normalize(-camera.forward + camera.upVector * 0.4 + camera.rightVector * 0.2)
+    private func encodeScene(into encoder: MTLRenderCommandEncoder, width: Int, height: Int) {
+        let aspect = Float(width) / Float(max(height, 1))
+        let light = simd_normalize(-camera.forward + camera.upVector * 0.4 + camera.rightVector * 0.25)
         var frame = FrameUniforms(
             viewProjection: camera.projectionMatrix(aspect: aspect) * camera.viewMatrix(),
             lightDirection: SIMD4(light, 0),
-            defaultColor: SIMD4(0.72, 0.74, 0.77, 1),
-            edgeColor: SIMD4(0.12, 0.12, 0.14, 1),
+            defaultColor: SIMD4(0.74, 0.77, 0.81, 1),
+            edgeColor: SIMD4(0.14, 0.16, 0.19, 1),
             sectionPlane: scene.sectionPlane ?? .zero,
-            sectionColor: SIMD4(0.85, 0.45, 0.25, 1))
+            sectionColor: SIMD4(0.88, 0.44, 0.24, 1))
         encoder.setFrontFacing(.counterClockwise)
         encoder.setCullMode(.none)
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
@@ -313,7 +315,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
 
         if let model, let vertexBuffer, let indexBuffer {
-            let tint = SIMD4<Float>(0.15, 0.45, 1.0, 0.45)
+            let tint = SIMD4<Float>(0.15, 0.48, 1.0, 0.38)
             let ghost: Float = 0.18
 
             // Opaque parts first, then X-ray ghosts over them without writing depth.
@@ -364,7 +366,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // RGB axis gizmo at the selection center (drawn on top with depth test disabled via transparentDepth or always).
+        // RGB axis gizmo at the selection center, drawn cleanly on top of geometry.
         if let center = scene.gizmoCenter {
             let len = max(camera.distance * 0.14, 1.0)
             let gizmo: [ColorVertex] = [
@@ -376,13 +378,61 @@ final class Renderer: NSObject, MTKViewDelegate {
                 ColorVertex(position: center + SIMD3(0, 0, len), color: SIMD4(0.20, 0.48, 0.96, 1)),
             ]
             encoder.setRenderPipelineState(colorPipeline)
-            encoder.setDepthStencilState(transparentDepth)
+            encoder.setDepthStencilState(alwaysDepth)
             encoder.setVertexBytes(gizmo, length: gizmo.count * MemoryLayout<ColorVertex>.stride, index: 0)
             encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: gizmo.count)
         }
+    }
 
+    func draw(in view: MTKView) {
+        guard let drawable = view.currentDrawable,
+              let pass = renderPass(for: drawable.texture, pixelFormat: view.colorPixelFormat, clearColor: view.clearColor),
+              let commands = queue.makeCommandBuffer(),
+              let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encodeScene(into: encoder, width: drawable.texture.width, height: drawable.texture.height)
         encoder.endEncoding()
         commands.present(drawable)
         commands.commit()
+    }
+
+    /// Renders the current scene offscreen into a PNG file using the exact same Metal pipeline.
+    func renderToPNG(width: Int, height: Int, to url: URL,
+                     clearColor: MTLClearColor = MTLClearColor(red: 0.94, green: 0.95, blue: 0.96, alpha: 1)) throws {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height,
+                                                            mipmapped: false)
+        desc.usage = [.renderTarget, .shaderRead]
+        desc.storageMode = .shared
+        guard let target = device.makeTexture(descriptor: desc),
+              let pass = renderPass(for: target, pixelFormat: .bgra8Unorm, clearColor: clearColor),
+              let commands = queue.makeCommandBuffer(),
+              let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else {
+            throw NSError(domain: "SmolStepRenderer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to create offscreen target"])
+        }
+        encodeScene(into: encoder, width: width, height: height)
+        encoder.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+
+        let bytesPerRow = width * 4
+        var bgra = [UInt8](repeating: 0, count: bytesPerRow * height)
+        target.getBytes(&bgra, bytesPerRow: bytesPerRow, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        // Swap BGRA -> RGBA for NSBitmapImageRep
+        var rgba = bgra
+        for i in stride(from: 0, to: rgba.count, by: 4) {
+            rgba[i] = bgra[i + 2]
+            rgba[i + 2] = bgra[i]
+            rgba[i + 3] = 255
+        }
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: bytesPerRow, bitsPerPixel: 32),
+              let dest = rep.bitmapData else {
+            throw NSError(domain: "SmolStepRenderer", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to create bitmap"])
+        }
+        rgba.withUnsafeBytes { src in dest.copyMemory(from: src.baseAddress!, byteCount: src.count) }
+        guard let png = rep.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "SmolStepRenderer", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to encode PNG"])
+        }
+        try png.write(to: url)
     }
 }

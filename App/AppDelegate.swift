@@ -127,6 +127,9 @@ enum MainMenu {
             item("Linear Pattern…", #selector(DocumentWindowController.linearPatternSelection(_:))),
             item("Circular Pattern…", #selector(DocumentWindowController.circularPatternSelection(_:))),
             .separator(),
+            item("Align to Ground (Z = 0)", #selector(DocumentWindowController.alignToGroundSelection(_:))),
+            item("Center on Origin", #selector(DocumentWindowController.centerOnOriginSelection(_:))),
+            .separator(),
             item("Measure Exact Volume & Area", #selector(DocumentWindowController.measureSelection(_:)), "m", [.command, .shift]),
         ])
 

@@ -58,9 +58,15 @@ fragment float4 meshFragment(MeshOut in [[stage_in]], bool front [[front_facing]
     // Inside of a cut solid: flat section color.
     if (!front && any(frame.sectionPlane.xyz != 0)) return float4(frame.sectionColor.rgb, in.color.a);
     float3 n = normalize(in.normal);
-    // Two-sided headlight: STEP faces are not always consistently oriented.
-    float diffuse = abs(dot(n, frame.lightDirection.xyz));
-    return float4(in.color.rgb * (0.38 + 0.62 * diffuse), in.color.a);
+    float3 l = normalize(frame.lightDirection.xyz);
+    // Two-sided key light (STEP faces are not always consistently oriented)
+    float key = abs(dot(n, l));
+    // Soft vertical hemisphere fill (brighter sky above, subtle warm bounce below)
+    float hemi = 0.5 + 0.5 * n.z;
+    // Gentle rim/specular highlight along view-ish direction for crisp metallic/plastic curvature read
+    float spec = pow(max(key, 0.0), 24.0) * 0.18;
+    float shade = 0.30 + 0.14 * hemi + 0.56 * key;
+    return float4(in.color.rgb * shade + float3(spec), in.color.a);
 }
 
 struct EdgeOut {

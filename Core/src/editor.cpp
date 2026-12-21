@@ -29,6 +29,7 @@
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom_Surface.hxx>
+#include <IntCurvesFace_ShapeIntersector.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <IGESCAFControl_Reader.hxx>
 #include <IGESCAFControl_Writer.hxx>
@@ -71,6 +72,7 @@
 #include <gp_Ax2.hxx>
 #include <gp_Dir.hxx>
 #include <gp_GTrsf.hxx>
+#include <gp_Lin.hxx>
 #include <gp_Mat.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
@@ -1592,6 +1594,121 @@ SmolEditStatus smol_session_measure_node(SmolSession* session, uint32_t nodeId, 
     outMeasure->faceCount = (uint32_t)faces.Extent();
     outMeasure->edgeCount = (uint32_t)edges.Extent();
     outMeasure->solidCount = (uint32_t)solids.Extent();
+    return SMOL_EDIT_OK;
+  });
+}
+
+SmolEditStatus smol_session_align_to_ground(SmolSession* session, uint32_t nodeId, char* error, size_t errorLength) {
+  if (!session) return SMOL_EDIT_INVALID_ARG;
+  if (nodeId >= session->nodes.size()) {
+    smol::writeError(error, errorLength, "node not found");
+    return SMOL_EDIT_NOT_FOUND;
+  }
+  return runCatching(error, errorLength, [&]() -> SmolEditStatus {
+    TopoDS_Shape ws = session->worldShape(nodeId);
+    if (ws.IsNull()) {
+      smol::writeError(error, errorLength, "node has no solid geometry");
+      return SMOL_EDIT_FAILED;
+    }
+    Bnd_Box box;
+    BRepBndLib::Add(ws, box);
+    if (box.IsVoid()) return SMOL_EDIT_FAILED;
+    double xmin, ymin, zmin, xmax, ymax, zmax;
+    box.Get(xmin, ymin, zmin, xmax, ymax, zmax);
+    if (std::abs(zmin) < 1e-6) return SMOL_EDIT_OK;
+    session->pushUndo();
+    gp_Trsf t;
+    t.SetTranslation(gp_Vec(0, 0, -zmin));
+    t.Multiply(session->nodes[nodeId].local);
+    session->nodes[nodeId].local = t;
+    return SMOL_EDIT_OK;
+  });
+}
+
+SmolEditStatus smol_session_center_on_origin(SmolSession* session, uint32_t nodeId, char* error, size_t errorLength) {
+  if (!session) return SMOL_EDIT_INVALID_ARG;
+  if (nodeId >= session->nodes.size()) {
+    smol::writeError(error, errorLength, "node not found");
+    return SMOL_EDIT_NOT_FOUND;
+  }
+  return runCatching(error, errorLength, [&]() -> SmolEditStatus {
+    TopoDS_Shape ws = session->worldShape(nodeId);
+    if (ws.IsNull()) {
+      smol::writeError(error, errorLength, "node has no solid geometry");
+      return SMOL_EDIT_FAILED;
+    }
+    Bnd_Box box;
+    BRepBndLib::Add(ws, box);
+    if (box.IsVoid()) return SMOL_EDIT_FAILED;
+    double xmin, ymin, zmin, xmax, ymax, zmax;
+    box.Get(xmin, ymin, zmin, xmax, ymax, zmax);
+    double cx = (xmin + xmax) * 0.5, cy = (ymin + ymax) * 0.5, cz = (zmin + zmax) * 0.5;
+    session->pushUndo();
+    gp_Trsf t;
+    t.SetTranslation(gp_Vec(-cx, -cy, -cz));
+    t.Multiply(session->nodes[nodeId].local);
+    session->nodes[nodeId].local = t;
+    return SMOL_EDIT_OK;
+  });
+}
+
+SmolEditStatus smol_session_pick_face(SmolSession* session, uint32_t nodeId, const double rayOrigin[3],
+                                      const double rayDir[3], uint32_t* outFaceIndex, double outPoint[3],
+                                      double outNormal[3], char* error, size_t errorLength) {
+  if (!session || !rayOrigin || !rayDir || !outFaceIndex) return SMOL_EDIT_INVALID_ARG;
+  if (nodeId >= session->nodes.size()) {
+    smol::writeError(error, errorLength, "node not found");
+    return SMOL_EDIT_NOT_FOUND;
+  }
+  double len = std::sqrt(rayDir[0] * rayDir[0] + rayDir[1] * rayDir[1] + rayDir[2] * rayDir[2]);
+  if (len < 1e-12) return SMOL_EDIT_INVALID_ARG;
+  return runCatching(error, errorLength, [&]() -> SmolEditStatus {
+    TopoDS_Shape ws = session->worldShape(nodeId);
+    if (ws.IsNull()) return SMOL_EDIT_FAILED;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faceMap;
+    TopExp::MapShapes(ws, TopAbs_FACE, faceMap);
+    gp_Lin ray(gp_Pnt(rayOrigin[0], rayOrigin[1], rayOrigin[2]), gp_Dir(rayDir[0], rayDir[1], rayDir[2]));
+    IntCurvesFace_ShapeIntersector intersector;
+    intersector.Load(ws, 1e-5);
+    intersector.Perform(ray, 0.0, 1e9);
+    if (!intersector.IsDone() || intersector.NbPnt() == 0) {
+      smol::writeError(error, errorLength, "no face hit by ray");
+      return SMOL_EDIT_NOT_FOUND;
+    }
+    int bestIdx = 1;
+    double bestW = intersector.WParameter(1);
+    for (int i = 2; i <= intersector.NbPnt(); i++) {
+      double w = intersector.WParameter(i);
+      if (w >= 0.0 && w < bestW) {
+        bestW = w;
+        bestIdx = i;
+      }
+    }
+    const TopoDS_Face& hitFace = intersector.Face(bestIdx);
+    int idx = faceMap.FindIndex(hitFace);
+    if (idx < 1) {
+      smol::writeError(error, errorLength, "hit face not found in topology map");
+      return SMOL_EDIT_FAILED;
+    }
+    *outFaceIndex = (uint32_t)(idx - 1);
+    if (outPoint) {
+      gp_Pnt pt = intersector.Pnt(bestIdx);
+      outPoint[0] = pt.X();
+      outPoint[1] = pt.Y();
+      outPoint[2] = pt.Z();
+    }
+    if (outNormal) {
+      Handle(Geom_Surface) surf = BRep_Tool::Surface(hitFace);
+      gp_Pnt p;
+      gp_Vec du, dv;
+      surf->D1(intersector.UParameter(bestIdx), intersector.VParameter(bestIdx), p, du, dv);
+      gp_Vec n = du.Crossed(dv);
+      if (n.Magnitude() > 1e-12) n.Normalize();
+      if (hitFace.Orientation() == TopAbs_REVERSED) n.Reverse();
+      outNormal[0] = n.X();
+      outNormal[1] = n.Y();
+      outNormal[2] = n.Z();
+    }
     return SMOL_EDIT_OK;
   });
 }

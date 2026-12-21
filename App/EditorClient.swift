@@ -332,6 +332,40 @@ final class EditorClient: @unchecked Sendable {
         }
     }
 
+    func alignToGround(nodeId: Int) async throws -> EditResult {
+        try await sendBlobCommand("align_to_ground") { msg in
+            xpc_dictionary_set_int64(msg, "nodeId", Int64(nodeId))
+        }
+    }
+
+    func centerOnOrigin(nodeId: Int) async throws -> EditResult {
+        try await sendBlobCommand("center_on_origin") { msg in
+            xpc_dictionary_set_int64(msg, "nodeId", Int64(nodeId))
+        }
+    }
+
+    func pickFace(nodeId: Int, origin: SIMD3<Double>, direction: SIMD3<Double>) async throws
+        -> (faceIndex: Int, point: SIMD3<Double>, normal: SIMD3<Double>) {
+        let reply = try await send("pick_face") { msg in
+            xpc_dictionary_set_int64(msg, "nodeId", Int64(nodeId))
+            xpc_dictionary_set_double(msg, "ox", origin.x)
+            xpc_dictionary_set_double(msg, "oy", origin.y)
+            xpc_dictionary_set_double(msg, "oz", origin.z)
+            xpc_dictionary_set_double(msg, "dx", direction.x)
+            xpc_dictionary_set_double(msg, "dy", direction.y)
+            xpc_dictionary_set_double(msg, "dz", direction.z)
+        }.value
+        return (
+            faceIndex: Int(xpc_dictionary_get_int64(reply, "faceIndex")),
+            point: SIMD3(xpc_dictionary_get_double(reply, "px"),
+                         xpc_dictionary_get_double(reply, "py"),
+                         xpc_dictionary_get_double(reply, "pz")),
+            normal: SIMD3(xpc_dictionary_get_double(reply, "nx"),
+                          xpc_dictionary_get_double(reply, "ny"),
+                          xpc_dictionary_get_double(reply, "nz"))
+        )
+    }
+
     // MARK: - Exact Measurements
 
     func measure(nodeId: Int) async throws -> PartMeasurement {

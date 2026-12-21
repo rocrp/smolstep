@@ -33,4 +33,7 @@ _smol_session_split_by_plane
 _smol_session_delete_node
 _smol_session_rename_node
 _smol_session_set_color
+_smol_session_align_to_ground
+_smol_session_center_on_origin
+_smol_session_pick_face
 _smol_session_measure_node

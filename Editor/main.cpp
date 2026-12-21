@@ -159,6 +159,28 @@ static void handleCommand(SmolSession* session, xpc_object_t req, xpc_object_t r
     status = smol_session_set_color(session, (uint32_t)getI(req, "nodeId"), getD(req, "r"), getD(req, "g"),
                                     getD(req, "b"), getD(req, "a", 1.0), error, sizeof error);
     shouldExportBlob = (status == SMOL_EDIT_OK);
+  } else if (cmd == "align_to_ground") {
+    status = smol_session_align_to_ground(session, (uint32_t)getI(req, "nodeId"), error, sizeof error);
+    shouldExportBlob = (status == SMOL_EDIT_OK);
+  } else if (cmd == "center_on_origin") {
+    status = smol_session_center_on_origin(session, (uint32_t)getI(req, "nodeId"), error, sizeof error);
+    shouldExportBlob = (status == SMOL_EDIT_OK);
+  } else if (cmd == "pick_face") {
+    double ro[3] = {getD(req, "ox"), getD(req, "oy"), getD(req, "oz")};
+    double rd[3] = {getD(req, "dx"), getD(req, "dy"), getD(req, "dz")};
+    uint32_t faceIdx = 0;
+    double pt[3] = {}, norm[3] = {};
+    status = smol_session_pick_face(session, (uint32_t)getI(req, "nodeId"), ro, rd, &faceIdx, pt, norm, error,
+                                    sizeof error);
+    if (status == SMOL_EDIT_OK) {
+      xpc_dictionary_set_int64(reply, "faceIndex", faceIdx);
+      xpc_dictionary_set_double(reply, "px", pt[0]);
+      xpc_dictionary_set_double(reply, "py", pt[1]);
+      xpc_dictionary_set_double(reply, "pz", pt[2]);
+      xpc_dictionary_set_double(reply, "nx", norm[0]);
+      xpc_dictionary_set_double(reply, "ny", norm[1]);
+      xpc_dictionary_set_double(reply, "nz", norm[2]);
+    }
   } else if (cmd == "measure") {
     SmolMeasurement m{};
     status = smol_session_measure_node(session, (uint32_t)getI(req, "nodeId"), &m, error, sizeof error);

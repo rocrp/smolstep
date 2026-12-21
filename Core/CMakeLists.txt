@@ -20,6 +20,11 @@ add_executable(smolstep-edit-test ../tools/smolstep_edit_test.cpp)
 target_link_libraries(smolstep-edit-test PRIVATE smolstep_core)
 target_link_options(smolstep-edit-test PRIVATE -Wl,-dead_strip)
 
+# smolstep-demo-blobs OUT_DIR [FIXTURE.stp]: generates demo blobs and prints benchmarks.
+add_executable(smolstep-demo-blobs ../tools/smolstep_demo_blobs.cpp)
+target_link_libraries(smolstep-demo-blobs PRIVATE smolstep_core)
+target_link_options(smolstep-demo-blobs PRIVATE -Wl,-dead_strip)
+
 # make-iges-fixtures DIR: writes the IGES test fixtures (see the source).
 add_executable(make-iges-fixtures EXCLUDE_FROM_ALL ../tools/make_iges_fixtures.cpp)
 target_include_directories(make-iges-fixtures PRIVATE ${OpenCASCADE_INCLUDE_DIR})

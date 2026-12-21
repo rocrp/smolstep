@@ -500,6 +500,14 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         runOnSingleNode { client, id in try await client.duplicate(nodeId: id, offset: SIMD3(10, 0, 0)) }
     }
 
+    @objc func alignToGroundSelection(_ sender: Any?) {
+        runOnSingleNode { client, id in try await client.alignToGround(nodeId: id) }
+    }
+
+    @objc func centerOnOriginSelection(_ sender: Any?) {
+        runOnSingleNode { client, id in try await client.centerOnOrigin(nodeId: id) }
+    }
+
     @objc func mirrorSelectionX(_ sender: Any?) { mirrorSelection(normal: SIMD3(1, 0, 0)) }
     @objc func mirrorSelectionY(_ sender: Any?) { mirrorSelection(normal: SIMD3(0, 1, 0)) }
     @objc func mirrorSelectionZ(_ sender: Any?) { mirrorSelection(normal: SIMD3(0, 0, 1)) }
@@ -655,7 +663,8 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
              #selector(splitSelectionZ(_:)), #selector(duplicateSelection(_:)),
              #selector(mirrorSelectionX(_:)), #selector(mirrorSelectionY(_:)), #selector(mirrorSelectionZ(_:)),
              #selector(linearPatternSelection(_:)), #selector(circularPatternSelection(_:)),
-             #selector(extrudeFaceSelection(_:)), #selector(measureSelection(_:)):
+             #selector(extrudeFaceSelection(_:)), #selector(alignToGroundSelection(_:)),
+             #selector(centerOnOriginSelection(_:)), #selector(measureSelection(_:)):
             return selCount >= 1
         case #selector(booleanUnion(_:)), #selector(booleanSubtract(_:)), #selector(booleanIntersect(_:)):
             return selCount == 2
