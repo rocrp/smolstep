@@ -17,6 +17,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     private var pendingEditTask: Task<Void, Never>?
     private var editGeneration: UInt64 = 0
     private var pendingSaveTask: Task<Void, Never>?
+    private var saveGeneration: UInt64 = 0
     private var closeAfterSave = false
     private let parameters = ParametersStore()
     private var isRestoringParameters = false
@@ -542,16 +543,18 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     // MARK: Save & Export
 
     @objc func saveDocument(_ sender: Any?) {
-        guard let url = fileURL else { return saveDocumentAs(sender) }
+        guard fileURL != nil else { return saveDocumentAs(sender) }
         let prevSave = pendingSaveTask
+        saveGeneration &+= 1
+        let mySaveGen = saveGeneration
         pendingSaveTask = Task { @MainActor [weak self] in
             if let prevSave { await prevSave.value }
-            guard let self else { return }
-            await self.pendingEditTask?.value
+            guard let self, let url = self.fileURL else { return }
             do {
                 let ext = url.pathExtension.lowercased()
                 let isEditableCAD = (ext == "step" || ext == "stp" || ext == "igs" || ext == "iges")
                 let client = isEditableCAD ? try await self.ensureEditor() : nil
+                while let edit = self.pendingEditTask { await edit.value }
                 let savedEditGen = self.editGeneration
                 let savedParamGen = self.parameterEditGeneration
                 let snapshotParams = self.parameters.parameters
@@ -565,19 +568,23 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                     }.value
                 }
                 try self.saveSidecar(for: url, parameters: snapshotParams, steps: snapshotSteps, savedParamGen: savedParamGen)
-                let hasNewerEdits = (self.editGeneration != savedEditGen || self.parameterEditGeneration != savedParamGen)
+                let hasNewerEdits = (self.pendingEditTask != nil
+                    || self.editGeneration != savedEditGen
+                    || self.parameterEditGeneration != savedParamGen)
                 if !hasNewerEdits {
                     self.document_?.isDirty = false
                     self.window?.isDocumentEdited = false
-                    if self.closeAfterSave {
+                    if self.saveGeneration == mySaveGen && self.closeAfterSave {
                         self.closeAfterSave = false
                         self.window?.close()
                     }
-                } else {
+                } else if self.saveGeneration == mySaveGen {
                     self.closeAfterSave = false
                 }
             } catch {
-                self.closeAfterSave = false
+                if self.saveGeneration == mySaveGen {
+                    self.closeAfterSave = false
+                }
                 self.showError(error)
             }
         }
@@ -655,11 +662,18 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                 return
             }
             let prevSave = self.pendingSaveTask
+            let mySaveGen: UInt64
+            if updateURL {
+                self.saveGeneration &+= 1
+                mySaveGen = self.saveGeneration
+            } else {
+                mySaveGen = 0
+            }
             let task = Task { @MainActor in
                 if let prevSave { await prevSave.value }
-                await self.pendingEditTask?.value
                 do {
                     let client = try await self.ensureEditor()
+                    while let edit = self.pendingEditTask { await edit.value }
                     let savedEditGen = self.editGeneration
                     let savedParamGen = self.parameterEditGeneration
                     let snapshotParams = self.parameters.parameters
@@ -674,20 +688,22 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
                             try ImportClient.contentKey(of: dest)
                         }.value
                         try self.saveSidecar(for: dest, parameters: snapshotParams, steps: snapshotSteps, savedParamGen: savedParamGen)
-                        let hasNewerEdits = (self.editGeneration != savedEditGen || self.parameterEditGeneration != savedParamGen)
+                        let hasNewerEdits = (self.pendingEditTask != nil
+                            || self.editGeneration != savedEditGen
+                            || self.parameterEditGeneration != savedParamGen)
                         if !hasNewerEdits {
                             self.document_?.isDirty = false
                             self.window?.isDocumentEdited = false
-                            if self.closeAfterSave {
+                            if self.saveGeneration == mySaveGen && self.closeAfterSave {
                                 self.closeAfterSave = false
                                 self.window?.close()
                             }
-                        } else {
+                        } else if self.saveGeneration == mySaveGen {
                             self.closeAfterSave = false
                         }
                     }
                 } catch {
-                    if updateURL { self.closeAfterSave = false }
+                    if updateURL && self.saveGeneration == mySaveGen { self.closeAfterSave = false }
                     self.showError(error)
                 }
             }
