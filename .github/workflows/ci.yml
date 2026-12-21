@@ -58,7 +58,8 @@ jobs:
             -derivedDataPath .build/DerivedData CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             -only-testing:SmolStepTests/ExplodeTests \
             -only-testing:SmolStepTests/DemoRenderTests \
-            -only-testing:SmolStepTests/UICaptureTests test
+            -only-testing:SmolStepTests/UICaptureTests \
+            -only-testing:SmolStepTests/WorkflowVideoTests test
       - name: Encode demo video and GIF
         if: always()
         run: |
@@ -66,13 +67,18 @@ jobs:
           mkdir -p "$RUNNER_TEMP/demo_out"
           cp -f "$DEMO_DIR"/*.png "$RUNNER_TEMP/demo_out/" 2>/dev/null || true
           cp -f "$DEMO_DIR"/ui/*.png "$RUNNER_TEMP/demo_out/" 2>/dev/null || true
+          command -v ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+          if [ -d "$DEMO_DIR/walkthrough" ] && ls "$DEMO_DIR/walkthrough"/wf_*.png >/dev/null 2>&1; then
+            ffmpeg -y -framerate 15 -i "$DEMO_DIR/walkthrough/wf_%04d.png" \
+              -c:v libx264 -pix_fmt yuv420p -crf 22 -movflags +faststart \
+              "$RUNNER_TEMP/demo_out/smolstep_workflow_walkthrough.mp4"
+            ffmpeg -y -framerate 12 -i "$DEMO_DIR/walkthrough/wf_%04d.png" \
+              -vf "scale=720:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse" \
+              "$RUNNER_TEMP/demo_out/smolstep_workflow_walkthrough.gif"
+          fi
           if [ -d "$DEMO_DIR/frames" ] && ls "$DEMO_DIR/frames"/frame_*.png >/dev/null 2>&1; then
-            command -v ffmpeg >/dev/null 2>&1 || brew install ffmpeg
             ffmpeg -y -framerate 24 -i "$DEMO_DIR/frames/frame_%04d.png" \
               -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$RUNNER_TEMP/demo_out/smolstep_editor_demo.mp4"
-            ffmpeg -y -framerate 18 -i "$DEMO_DIR/frames/frame_%04d.png" \
-              -vf "scale=720:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse" \
-              "$RUNNER_TEMP/demo_out/smolstep_editor_demo.gif"
           fi
           ls -lh "$RUNNER_TEMP/demo_out"
       - name: Upload visual review artifacts
