@@ -86,3 +86,7 @@ store-screenshots:
 # Replace draft privacy answers using an Apple ID session, without publishing
 store-privacy:
     {{fastlane}} privacy
+
+# Select a processed build and submit this Mac version for review
+store-submit BUILD:
+    {{fastlane}} submit build:"{{BUILD}}"
