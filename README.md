@@ -79,3 +79,7 @@ Measurements and design decisions are in [`docs/`](docs/).
 ## License
 
 SmolStep is MIT licensed. It statically links [Open CASCADE Technology](https://github.com/Open-Cascade-SAS/OCCT) under the LGPL 2.1 with the OCCT exception; see [`ThirdParty/OCCT`](ThirdParty/OCCT/).
+
+## Mac App Store
+
+`just store` creates a local Mac App Store package. See the [signing steps, listing and review materials](docs/app-store/).

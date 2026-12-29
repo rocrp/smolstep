@@ -51,3 +51,11 @@ test: occt gen
 # Build a Developer ID signed, notarized and stapled DMG into .build/release
 release:
     scripts/release.sh
+
+# Archive and export a signed Mac App Store package locally
+store:
+    scripts/store.sh
+
+# Ask Apple to validate a package against an existing app record
+store-validate PKG:
+    scripts/store.sh validate "{{PKG}}"

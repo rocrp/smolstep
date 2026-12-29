@@ -1,0 +1,23 @@
+# Keep the Developer ID project and scheme independent of store distribution.
+include: [project.yml]
+name: SmolStepStore
+targets:
+  SmolStep:
+    sources:
+      - path: ThirdParty/OCCT/README.md
+        buildPhase: resources
+      - path: LICENSE
+        buildPhase: resources
+      - path: Store
+        excludes: ["Info.plist"]
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: ["$(inherited)", "APP_STORE"]
+    info:
+      path: Store/Info.plist
+      properties:
+        ITSAppUsesNonExemptEncryption: false
+  SmolStepCore:
+    sources:
+      - path: Core/PrivacyInfo.xcprivacy
+        buildPhase: resources

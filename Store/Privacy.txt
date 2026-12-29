@@ -1,0 +1,28 @@
+SmolStep privacy policy · 29 December 2026
+
+SmolStep and its Quick Look extension process models on your Mac. We collect no
+data, use no analytics or advertising services, and do not track you. There is
+no account. SmolStep never uploads or edits your files.
+
+To speed up reopening, SmolStep caches model geometry and part names locally.
+The app and Quick Look can read the shared cache. macOS may clear caches.
+View settings such as groups, hidden parts and section positions are saved
+separately on your Mac until removed. Deleting the original model does not
+delete those copies. macOS may keep recent file names and diagnostic logs.
+
+For help removing local data or for privacy questions, visit
+https://github.com/rocrp/smolstep/issues
+Issues are public. Please do not post private models or sensitive information.
+
+SmolStep 隐私政策 · 2026 年 12 月 29 日
+
+SmolStep 和快速查看扩展在 Mac 上处理模型。我们不收集任何数据，不使用分析或
+广告服务，也不跟踪你。无需注册。SmolStep 不会上传或修改你的文件。
+
+为加快下次打开的速度，SmolStep 会在本机缓存模型几何数据和零件名称。应用和
+快速查看扩展都可以读取共享缓存。macOS 可能清理缓存。分组、隐藏的零件和剖切
+位置等视图设置单独保存在本机，直到被删除。删除原文件不会删除这些副本。
+macOS 可能保留最近打开的文件名和诊断日志。
+
+如需了解如何删除本机数据，或有隐私问题，请访问上面的链接。问题和回复公开
+可见，请勿提交私密模型或敏感信息。

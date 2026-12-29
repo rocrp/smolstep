@@ -96,6 +96,9 @@ enum MainMenu {
         ])
         NSApplication.shared.windowsMenu = window
         let help = submenu("Help", [])
+        #if APP_STORE
+        help.addItem(item("Privacy Policy", #selector(AppDelegate.showPrivacyPolicy(_:))))
+        #endif
         NSApplication.shared.helpMenu = help
         return main
     }
