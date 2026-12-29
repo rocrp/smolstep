@@ -59,6 +59,37 @@ struct ImportTests {
         #expect(state.isLocked(.group(group.id)))
     }
 
+    @Test func moveSiblingsIntoAndOutOfALockedGroup() async throws {
+        let (model, _) = try await ImportClient.load(Self.fixture)
+        let state = DocumentState(model: model)
+        let brackets = model.nodes.indices.filter { model.nodes[$0].name == "L_BRACKET_ASSEMBLY" }
+        let parts = model.children[brackets[0]]
+        let pair = Set(parts.suffix(2))
+        state.selection = Set(parts.dropLast(2).map { .node($0) })
+        state.groupSelection()
+        let group = try #require(state.selection.first)
+
+        let mixed = pair.union(model.children[brackets[1]])
+        #expect(!state.canMove(mixed, to: group))
+        #expect(!state.move(mixed, to: group))
+        #expect(state.move(pair, to: group))
+        #expect(state.nodes(for: group) == parts)
+        #expect(state.isLocked(group))
+        #expect(!state.canMove(pair, to: group))
+
+        let restored = DocumentState(model: model)
+        restored.apply(state.savedState())
+        let target = try #require(restored.groupKey(containing: parts[0]))
+        #expect(restored.nodes(for: target) == parts)
+        #expect(!restored.canMove(pair, to: .node(brackets[1])))
+        #expect(restored.move(pair, to: .node(brackets[0])))
+        #expect(restored.nodes(for: target) == Array(parts.dropLast(2)))
+        #expect(restored.isLocked(target))
+        #expect(restored.move([parts[0]], to: .node(brackets[0])))
+        #expect(restored.groups.isEmpty)
+        #expect(!restored.isLocked(target))
+    }
+
     @Test func savedStateSurvivesReload() async throws {
         let (model, _) = try await ImportClient.load(Self.fixture)
         let paths = model.namePaths()

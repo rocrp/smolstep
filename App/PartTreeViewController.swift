@@ -18,6 +18,8 @@ final class PartTreeViewController: NSViewController, NSOutlineViewDataSource, N
 
     private let outline = NSOutlineView()
     private var syncing = false
+    private static let dragType = NSPasteboard.PasteboardType("dev.rocry.smolstep.tree-item")
+    private var draggedNodes = Set<Int>()
 
     override func loadView() {
         let column = NSTableColumn(identifier: .init("name"))
@@ -29,6 +31,9 @@ final class PartTreeViewController: NSViewController, NSOutlineViewDataSource, N
         outline.dataSource = self
         outline.delegate = self
         outline.autosaveExpandedItems = false
+        outline.registerForDraggedTypes([Self.dragType])
+        outline.setDraggingSourceOperationMask(.move, forLocal: true)
+        outline.setDraggingSourceOperationMask([], forLocal: false)
         let menu = NSMenu()
         menu.delegate = self
         outline.menu = menu
@@ -114,6 +119,44 @@ final class PartTreeViewController: NSViewController, NSOutlineViewDataSource, N
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !syncing, let document else { return }
         document.selection = Set(outline.selectedRowIndexes.compactMap { (outline.item(atRow: $0) as? TreeItem)?.id })
+    }
+
+    // MARK: Drag and drop
+
+    func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
+        // The pasteboard only identifies the drag type. Node indices are local to this document.
+        let writer = NSPasteboardItem()
+        writer.setData(Data(), forType: Self.dragType)
+        return writer
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, draggingSession session: NSDraggingSession,
+                     willBeginAt screenPoint: NSPoint, forItems draggedItems: [Any]) {
+        guard let document, let items = draggedItems as? [TreeItem] else { return }
+        draggedNodes = Set(items.flatMap { document.nodes(for: $0.id) })
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, draggingSession session: NSDraggingSession,
+                     endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        draggedNodes.removeAll()
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo,
+                     proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
+        guard info.draggingSource as? NSOutlineView === outline, let document else { return [] }
+        // A part row stands for its container. Highlight that container even over a gap,
+        // so the drop never promises to reorder siblings.
+        var target = item as? TreeItem
+        if let row = target, row.kind == .part { target = outline.parent(forItem: row) as? TreeItem }
+        guard document.canMove(draggedNodes, to: target?.id) else { return [] }
+        outline.setDropItem(target, dropChildIndex: NSOutlineViewDropOnItemIndex)
+        return .move
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo,
+                     item: Any?, childIndex index: Int) -> Bool {
+        guard info.draggingSource as? NSOutlineView === outline, let document else { return false }
+        return document.move(draggedNodes, to: (item as? TreeItem)?.id)
     }
 
     // MARK: Context menu

@@ -260,7 +260,7 @@ final class DocumentState {
     func groupSelection() {
         let buckets = groupableSelection
         guard !buckets.isEmpty else { return }
-        detach(Set(buckets.joined()))
+        moveMembers(Set(buckets.joined()), to: nil)
         let names = Set(groups.map(\.name))
         var number = groups.count + 1
         let keys = buckets.map { members in
@@ -273,12 +273,39 @@ final class DocumentState {
         selection = Set(keys)
     }
 
-    /// Remove moved nodes from their old groups. A lone remainder is a loose part, as on reload.
-    private func detach(_ nodes: Set<Int>) {
+    /// A drop can change group membership, never the assembly hierarchy or sibling order.
+    /// Dropping on the original parent (nil for roots) releases parts from their groups.
+    func canMove(_ nodes: Set<Int>, to target: ExplodeKey?) -> Bool {
+        guard let first = nodes.first else { return false }
+        let parent = model.nodes[first].parent
+        guard nodes.allSatisfy({ model.nodes[$0].parent == parent }) else { return false }
+        if case .group(let id) = target {
+            guard let group = groups.first(where: { $0.id == id }), let member = group.members.first else {
+                return false
+            }
+            return model.nodes[member].parent == parent && !nodes.isSubset(of: group.members)
+        }
+        return target == parent.map(ExplodeKey.node) && groups.contains { !nodes.isDisjoint(with: $0.members) }
+    }
+
+    @discardableResult
+    func move(_ nodes: Set<Int>, to target: ExplodeKey?) -> Bool {
+        guard canMove(nodes, to: target) else { return false }
+        moveMembers(nodes, to: target)
+        groupsChanged()
+        selection = Set(nodes.map(ExplodeKey.node))
+        return true
+    }
+
+    /// Keep existing group identities and locks. A lone remainder is a loose part, as on reload.
+    private func moveMembers(_ nodes: Set<Int>, to target: ExplodeKey?) {
         groups = groups.compactMap { group in
+            let key = ExplodeKey.group(group.id)
+            if key == target {
+                return PartGroup(id: group.id, name: group.name, members: nodes.union(group.members).sorted())
+            }
             let remaining = group.members.filter { !nodes.contains($0) }
             guard remaining.count != group.members.count else { return group }
-            let key = ExplodeKey.group(group.id)
             if hidden.contains(key) {
                 for n in group.members where remaining.count < 2 || nodes.contains(n) {
                     hidden.insert(.node(n))

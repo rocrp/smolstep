@@ -6,7 +6,8 @@ A small, free and open-source viewer for STEP, IGES, 3MF and STL files on macOS,
 
 - **Explode slider.** Drag it and an assembly comes apart. Each sub-assembly spreads around its own center. Case halves and shells move until they clear what is inside them, so the parts in the middle stay in view. Files with no hierarchy spread from the overall center. A populated circuit board lifts top-side parts up and bottom-side parts down. You can limit the movement to X, Y or Z.
 - **Explode animation.** ⌘E or the play button explodes the model, or puts it back together, in a little over a second.
-- **Groups and locks.** Select parts and press ⌘G to make a group that explodes as one block; parts from several assemblies make one group in each. ⌘L locks or unlocks any assembly or group. A circuit board nested inside a larger assembly starts out locked.
+- **Groups and locks.** Select parts or whole groups and press ⌘G to regroup them into one block per assembly. ⌘L locks or unlocks any assembly or group. A circuit board nested inside a larger assembly starts out locked.
+- **Drag parts in the tree.** Drop one or more parts on a group to add them, or on their parent assembly to take them out. Locking controls how parts explode and still lets you edit the group. Parts keep their original assembly and order. If only one part remains in a group, it becomes a loose part.
 - **Smart groups.** When you open a file the first time, SmolStep finds circuit boards in flat assemblies and groups each board with the parts mounted on it, so the board stays together while the case comes apart. Run it again with ⌥⌘G.
 - **Select similar parts.** ⌃⌘A selects every copy of the selected part and every part named like it (`Screw 1` … `Screw 8`), ready to hide or group.
 - **Part tree.** Shows the assembly and its parts. You can hide (⌘⌫) or isolate (⇧⌘I) parts. Clicking a part in the view selects it in the tree.
