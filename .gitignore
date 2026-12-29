@@ -11,3 +11,16 @@ Preview/Info.plist
 Preview/Importer-Info.plist
 Preview/Preview.entitlements
 Store/Info.plist
+
+# Local Fastlane configuration and output
+.env
+.env.*
+.bundle/
+vendor/bundle/
+fastlane/.env*
+fastlane/report.xml
+fastlane/README.md
+fastlane/Preview.html
+fastlane/test_output/
+fastlane/metadata/review_information/*.txt
+!fastlane/metadata/review_information/notes.txt

@@ -56,6 +56,33 @@ release:
 store:
     scripts/store.sh
 
-# Ask Apple to validate a package against an existing app record
+ruby_bin := "/opt/homebrew/opt/ruby@3.2/bin"
+fastlane := 'PATH="' + ruby_bin + ':$PATH" FASTLANE_SKIP_UPDATE_CHECK=1 FASTLANE_OPT_OUT=1 bundle exec fastlane mac'
+
+# Install pinned Fastlane dependencies
+bundle-install:
+    PATH="{{ruby_bin}}:$PATH" bundle install
+
+# Load the listing offline, optionally checking an exported package too
+store-check PKG="":
+    {{fastlane}} check pkg:"{{PKG}}"
+
+# Validate a signed package with Apple, without uploading a build
 store-validate PKG:
-    scripts/store.sh validate "{{PKG}}"
+    {{fastlane}} validate_pkg pkg:"{{PKG}}"
+
+# Upload only the specified package to the existing app
+store-upload PKG:
+    {{fastlane}} upload_pkg pkg:"{{PKG}}"
+
+# Push listing text, review notes, attachment and age rating
+store-metadata:
+    {{fastlane}} metadata
+
+# Replace the draft Mac screenshots for both locales
+store-screenshots:
+    {{fastlane}} screenshots
+
+# Replace draft privacy answers using an Apple ID session, without publishing
+store-privacy:
+    {{fastlane}} privacy

@@ -1,0 +1,150 @@
+require 'dotenv'
+require 'yaml'
+require 'json'
+require 'deliver'
+require 'deliver/options'
+require 'deliver/runner'
+require 'fastlane_core/pkg_file_analyser'
+
+default_platform(:mac)
+
+ROOT = File.expand_path('..', __dir__)
+STORE = File.join(ROOT, 'fastlane')
+BUNDLE_ID = 'dev.rocry.smolstep'
+LOCALES = %w[en-US zh-Hans].freeze
+VERSION_NAME = %w[store.yml project.yml].filter_map do |spec|
+  YAML.load_file(File.join(ROOT, spec)).dig('settings', 'base', 'MARKETING_VERSION')
+end.first
+
+def asc_api_key!
+  %w[ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH].each do |key|
+    UI.user_error!("Missing #{key}") if ENV[key].to_s.strip.empty?
+  end
+  path = File.expand_path(ENV.fetch('ASC_KEY_PATH'), ROOT)
+  UI.user_error!('Unreadable ASC_KEY_PATH') unless File.readable?(path)
+  app_store_connect_api_key(
+    key_id: ENV.fetch('ASC_KEY_ID'), issuer_id: ENV.fetch('ASC_ISSUER_ID'),
+    key_filepath: path, in_house: false
+  )
+end
+
+def delivery(kind, pkg = nil)
+  binary = [:validate, :upload].include?(kind)
+  options = {
+    app_identifier: BUNDLE_ID, platform: 'osx', app_version: VERSION_NAME,
+    submit_for_review: false, reject_if_possible: false, force: true,
+    run_precheck_before_submit: false, precheck_include_in_app_purchases: false,
+    verify_only: kind == :validate, skip_app_version_update: binary,
+    skip_binary_upload: kind != :upload, skip_metadata: kind != :metadata,
+    skip_screenshots: kind != :screenshots
+  }
+  case kind
+  when :validate, :upload
+    options[:pkg] = pkg
+  when :metadata
+    options[:metadata_path] = File.join(STORE, 'metadata')
+    options[:app_rating_config_path] = File.join(STORE, 'age_rating.json')
+    options[:app_review_attachment_file] = File.join(STORE, 'Keypad.zip')
+  when :screenshots
+    options[:screenshots_path] = File.join(STORE, 'screenshots')
+    options[:overwrite_screenshots] = true
+  else
+    UI.user_error!("Unknown delivery operation #{kind}")
+  end
+  options
+end
+
+def checked_pkg(path)
+  UI.user_error!('Expected a signed .pkg') unless path.to_s.end_with?('.pkg')
+  pkg = File.expand_path(path, ROOT)
+  UI.user_error!("Missing package #{pkg}") unless File.file?(pkg)
+  analyser = FastlaneCore::PkgFileAnalyser
+  UI.user_error!("Expected #{BUNDLE_ID}") unless analyser.fetch_app_identifier(pkg) == BUNDLE_ID
+  UI.user_error!("Expected store version #{VERSION_NAME} on this branch") unless analyser.fetch_app_version(pkg) == VERSION_NAME
+  UI.user_error!('Installer signature check failed') unless system('pkgutil', '--check-signature', pkg, out: File::NULL)
+  pkg
+end
+
+def privacy_options
+  path = File.join(STORE, 'app_privacy_details.json')
+  answers = JSON.parse(File.read(path))
+  # This action removes the old answers first. Reject an empty or unintended replacement.
+  UI.user_error!('Expected the no-collection declaration') unless answers == [{ 'data_protections' => ['DATA_NOT_COLLECTED'] }]
+  { app_identifier: BUNDLE_ID, json_path: path, skip_publish: true }
+end
+
+# Exercise the same option definitions and filesystem readers as deliver, without a Runner login.
+def check_listing
+  options = FastlaneCore::Configuration.create(Deliver::Options.available_options, delivery(:metadata))
+  Deliver::UploadMetadata.new(options).load_from_filesystem
+  %i[name subtitle description keywords support_url privacy_url].each do |field|
+    localized = options[field] || {}
+    UI.user_error!("Missing #{field} localization") unless localized.keys.sort == LOCALES
+    localized.each do |locale, text|
+      value = text.strip
+      limit = { name: 30, subtitle: 30, description: 4000, keywords: 100, support_url: 255, privacy_url: 255 }.fetch(field)
+      size = field == :keywords ? value.bytesize : value.length
+      UI.user_error!("Invalid #{locale} #{field} length #{size}") unless size.between?(1, limit)
+    end
+  end
+  UI.user_error!('Missing review notes') if options[:app_review_information][:notes].to_s.strip.empty?
+  rating = JSON.parse(File.read(options[:app_rating_config_path]))
+  UI.user_error!('Unknown or empty age rating') if rating.empty? || rating.keys.any? { |k| !Spaceship::ConnectAPI::AgeRatingDeclaration.method_defined?(k) }
+  screens = FastlaneCore::Configuration.create(Deliver::Options.available_options, delivery(:screenshots))
+  images = Deliver::UploadScreenshots.new.collect_screenshots(screens)
+  LOCALES.each do |locale|
+    group = images.select { |image| image.language == locale }
+    UI.user_error!("Invalid #{locale} Mac screenshot set") unless group.size == 3 && group.all? { |image| image.display_type == 'APP_DESKTOP' }
+    UI.success("#{locale}: metadata and #{group.size} Mac screenshots")
+  end
+end
+
+platform :mac do
+  before_all do |lane|
+    unless lane == :check
+      Dotenv.load(File.expand_path(ENV.fetch('ENV_FILE', '~/Documents/ifiles/.env.apple'), ROOT))
+    end
+  end
+
+  desc 'Check local deliver inputs without signing in or making requests'
+  lane :check do |options|
+    check_listing
+    privacy_options
+    unless options[:pkg].to_s.empty?
+      pkg = checked_pkg(options[:pkg])
+      [:validate, :upload].each do |kind|
+        FastlaneCore::Configuration.create(Deliver::Options.available_options, delivery(kind, pkg))
+      end
+    end
+    UI.success("Offline check passed for #{BUNDLE_ID} #{VERSION_NAME}")
+  end
+
+  desc 'Validate the package against an existing app record'
+  lane :validate_pkg do |options|
+    deliver(**delivery(:validate, checked_pkg(options[:pkg])), api_key: asc_api_key!)
+  end
+
+  desc 'Upload only a signed Mac package'
+  lane :upload_pkg do |options|
+    deliver(**delivery(:upload, checked_pkg(options[:pkg])), api_key: asc_api_key!)
+  end
+
+  desc 'Upload metadata, age rating and review materials'
+  lane :metadata do
+    check_listing
+    deliver(**delivery(:metadata), api_key: asc_api_key!)
+  end
+
+  desc 'Replace the draft Mac screenshots'
+  lane :screenshots do
+    check_listing
+    deliver(**delivery(:screenshots), api_key: asc_api_key!)
+  end
+
+  desc 'Replace privacy answers in draft using a signed-in Apple ID'
+  lane :privacy do
+    user = ENV['FASTLANE_USER'] || ENV['APPLE_ID']
+    UI.user_error!('Set FASTLANE_USER or APPLE_ID for the Apple ID session') if user.to_s.empty?
+    upload_app_privacy_details_to_app_store(**privacy_options, username: user)
+  end
+end

@@ -15,14 +15,6 @@ if [[ -n "${ASC_KEY_ID:-}${ASC_KEY_PATH:-}${ASC_ISSUER_ID:-}" ]]; then
   provisioning+=(-authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 fi
 
-if [[ ${1:-} == validate ]]; then
-  : "${key:?Validation requires the App Store Connect API key}"
-  [[ -f "$2" ]] || { echo "Package not found: $2" >&2; exit 1; }
-  export API_PRIVATE_KEYS_DIR
-  API_PRIVATE_KEYS_DIR=$(dirname "$key")
-  exec xcrun altool --validate-app "$2" --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID"
-fi
-
 [[ -z "$(git status --porcelain)" ]] || { echo "working tree is not clean" >&2; exit 1; }
 [[ $(git rev-parse --is-shallow-repository) == false ]] || { echo "full history required for build number" >&2; exit 1; }
 build=$(git rev-list --count HEAD)

@@ -82,4 +82,4 @@ SmolStep is MIT licensed. It statically links [Open CASCADE Technology](https://
 
 ## Mac App Store
 
-`just store` creates a local Mac App Store package. See the [signing steps, listing and review materials](docs/app-store/).
+`just store` creates a local Mac App Store package. Use the [Fastlane release commands](docs/app-store/) for validation, uploads and the [store listing](fastlane/metadata/).
