@@ -247,23 +247,50 @@ final class DocumentState {
 
     // MARK: Groups and locks
 
-    /// Selected nodes bucketed by parent, for buckets that can form a group (two or more
-    /// ungrouped siblings). Empty when the selection holds a group or an already grouped node.
+    /// Group rows stand for their members. Skip singletons and unchanged groups.
     var groupableSelection: [[Int]] {
-        let nodes = selection.compactMap { key -> Int? in if case .node(let n) = key { n } else { nil } }
-        guard nodes.count == selection.count,
-              !nodes.contains(where: { n in groups.contains { $0.members.contains(n) } }) else { return [] }
-        return Dictionary(grouping: nodes) { model.nodes[$0].parent ?? -1 }.values
-            .filter { $0.count >= 2 }.map { $0.sorted() }.sorted { $0[0] < $1[0] }
+        guard selection.count >= 2 else { return [] }
+        let existing = Set(groups.map { Set($0.members) })
+        return Dictionary(grouping: selectedNodes.sorted()) { model.nodes[$0].parent }.values
+            .filter { $0.count >= 2 && !existing.contains(Set($0)) }
+            .sorted { $0[0] < $1[0] }
     }
 
     /// Groups the selection; a selection spanning several assemblies makes one group in each.
     func groupSelection() {
         let buckets = groupableSelection
         guard !buckets.isEmpty else { return }
-        let keys = buckets.map { addGroup(name: "Group \(groups.count + 1)", members: $0) }
+        detach(Set(buckets.joined()))
+        let names = Set(groups.map(\.name))
+        var number = groups.count + 1
+        let keys = buckets.map { members in
+            // Saved visibility refers to groups by name, even after earlier groups disappear.
+            while names.contains("Group \(number)") { number += 1 }
+            defer { number += 1 }
+            return addGroup(name: "Group \(number)", members: members)
+        }
         groupsChanged()
         selection = Set(keys)
+    }
+
+    /// Remove moved nodes from their old groups. A lone remainder is a loose part, as on reload.
+    private func detach(_ nodes: Set<Int>) {
+        groups = groups.compactMap { group in
+            let remaining = group.members.filter { !nodes.contains($0) }
+            guard remaining.count != group.members.count else { return group }
+            let key = ExplodeKey.group(group.id)
+            if hidden.contains(key) {
+                for n in group.members where remaining.count < 2 || nodes.contains(n) {
+                    hidden.insert(.node(n))
+                }
+            }
+            guard remaining.count >= 2 else {
+                hidden.remove(key)
+                rigid.remove(key)
+                return nil
+            }
+            return PartGroup(id: group.id, name: group.name, members: remaining)
+        }
     }
 
     /// Groups every circuit board with the parts mounted on it (see SmartGroup). Returns the

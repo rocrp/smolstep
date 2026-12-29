@@ -40,6 +40,25 @@ struct ImportTests {
         #expect(state.groups.allSatisfy { state.isLocked(.group($0.id)) })
     }
 
+    @Test func regroupLockedMembersWithALooseSibling() async throws {
+        let model = try await MeshImportTests.load("inch_assembly.igs")
+        let state = DocumentState(model: model)
+        let bracket = try MeshImportTests.node(model, "BRACKET")
+        let solids = model.children[bracket]
+        state.selection = Set(solids.dropFirst().map { .node($0) })
+        state.groupSelection()
+        let original = try #require(state.selection.first)
+        #expect(state.isLocked(original))
+
+        state.selection = Set(solids.map { .node($0) })
+        #expect(state.groupableSelection == [solids])
+        state.groupSelection()
+        #expect(state.groups.map(\.members) == [solids])
+        let group = try #require(state.groups.first)
+        #expect(state.selection == [.group(group.id)])
+        #expect(state.isLocked(.group(group.id)))
+    }
+
     @Test func savedStateSurvivesReload() async throws {
         let (model, _) = try await ImportClient.load(Self.fixture)
         let paths = model.namePaths()
